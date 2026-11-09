@@ -14,6 +14,18 @@ export interface Company {
   revenue: number; // Předpokládaná cena zakázky
   status: string; // References Column ID
   isRejected?: boolean;
+  /** Kontaktní osoba u klienta. */
+  contactPerson?: string;
+  /** Odkud klient přišel (doporučení, oslovení, web...). */
+  source?: string;
+  /** ISO timestamp vytvoření. Starší záznamy ho nemají. */
+  createdAt?: string;
+  /** ISO timestamp poslední úpravy. */
+  updatedAt?: string;
+  /** ISO timestamp přesunu do "Hotovo". Slouží pro statistiku výher po měsících. */
+  wonAt?: string;
+  /** ISO timestamp odmítnutí. */
+  rejectedAt?: string;
 }
 
 export interface ColumnData {
@@ -33,6 +45,32 @@ export interface Task {
   isAllDay: boolean;
   isCompleted: boolean;
   createdAt: string;
+  /** ISO timestamp dokončení. Starší úkoly ho nemají. */
+  completedAt?: string;
+}
+
+export type ActivityType =
+  | "company_created"
+  | "stage_changed"
+  | "contact_logged"
+  | "rejected"
+  | "restored"
+  | "company_deleted"
+  | "task_created"
+  | "task_completed"
+  | "task_reopened";
+
+export interface ActivityEntry {
+  id: string;
+  type: ActivityType;
+  /** ISO timestamp. */
+  at: string;
+  companyId?: string;
+  taskId?: string;
+  /** Název firmy/úkolu v době události (přežije smazání). */
+  label?: string;
+  from?: string;
+  to?: string;
 }
 
 export interface BoardData {
@@ -40,6 +78,8 @@ export interface BoardData {
   columns: Record<string, ColumnData>;
   tasks: Record<string, Task>;
   columnOrder: string[];
+  /** Nejnovější první, s pevným stropem. Starší data ho nemají. */
+  activity?: ActivityEntry[];
 }
 
 export const initialBoardData: BoardData = {
@@ -52,4 +92,5 @@ export const initialBoardData: BoardData = {
     "done": { id: "done", title: "Hotovo", companyIds: [] },
   },
   columnOrder: ["lead", "contacted", "in-progress", "done"],
+  activity: [],
 };

@@ -4,20 +4,21 @@ import "./globals.css";
 import { BoardProvider } from "@/context/BoardContext";
 import { ThemeProvider } from "@/components/theme-provider";
 import { AuthGate } from "@/components/auth/AuthGate";
+import { AppShell } from "@/components/shell/AppShell";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
-  subsets: ["latin"],
+  subsets: ["latin", "latin-ext"],
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
-  subsets: ["latin"],
+  subsets: ["latin", "latin-ext"],
 });
 
 export const metadata: Metadata = {
   title: "Web Manager",
-  description: "Modern CRM for Managing Web Development Clients",
+  description: "CRM pro správu klientů a zakázek na weby",
 };
 
 export default function RootLayout({
@@ -26,19 +27,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-white dark:bg-slate-950 text-black dark:text-slate-100`}
-      >
-        <ThemeProvider
-          attribute="class"
-          defaultTheme="dark"
-          enableSystem
-          disableTransitionOnChange
-        >
+    <html lang="cs" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
+      <body>
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <AuthGate>
             <BoardProvider>
-              {children}
+              <AppShell>{children}</AppShell>
             </BoardProvider>
           </AuthGate>
         </ThemeProvider>

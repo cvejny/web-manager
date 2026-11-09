@@ -1,91 +1,119 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo } from "react";
 import { DragDropContext, DropResult } from "@hello-pangea/dnd";
+import { RotateCcw } from "lucide-react";
 import { useBoard } from "@/context/BoardContext";
-import { Column } from "./Column";
-import { Company } from "@/types";
-import { Input } from "@/components/ui/input";
+import { useUI } from "@/context/UIContext";
+import { Column } from "@/components/board/Column";
+import { StageDot } from "@/components/ui/bits";
 import { Button } from "@/components/ui/button";
-import { Search, Plus } from "lucide-react";
-import { CompanyModal } from "@/components/modals/CompanyModal";
+import { STAGES, getStage } from "@/lib/meta";
+import { formatCurrency, formatRelative } from "@/lib/format";
+import type { Company } from "@/types";
 
-export function KanbanBoard() {
-  const { boardData, moveCompany } = useBoard();
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingCompany, setEditingCompany] = useState<Company | null>(null);
+export function KanbanBoard({
+  matches,
+  showRejected,
+}: {
+  matches: (company: Company) => boolean;
+  showRejected: boolean;
+}) {
+  const { boardData, moveCompany, restoreCompany } = useBoard();
+  const { openCompany } = useUI();
 
-  const onDragEnd = (result: DropResult) => {
-    const { destination, source, draggableId } = result;
-
-    if (!destination) return;
-
-    if (
-      destination.droppableId === source.droppableId &&
-      destination.index === source.index
-    ) {
-      return;
+  const openTasksByCompany = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of Object.values(boardData.tasks ?? {})) {
+      if (!t.isCompleted) map.set(t.companyId, (map.get(t.companyId) ?? 0) + 1);
     }
+    return map;
+  }, [boardData.tasks]);
 
-    moveCompany(
-      draggableId,
-      source.droppableId,
-      destination.droppableId,
-      source.index,
-      destination.index
-    );
-  };
+  const columns = useMemo(
+    () =>
+      STAGES.map((stage) => ({
+        stage,
+        companies: (boardData.columns[stage.id]?.companyIds ?? [])
+          .map((id) => boardData.companies[id])
+          .filter((c): c is Company => Boolean(c) && !c.isRejected && matches(c)),
+      })),
+    [boardData, matches]
+  );
 
-  const handleEdit = (company: Company) => {
-    setEditingCompany(company);
-    setIsModalOpen(true);
-  };
+  const rejected = useMemo(
+    () =>
+      Object.values(boardData.companies)
+        .filter((c) => c.isRejected && matches(c))
+        .sort((a, b) => (b.rejectedAt ?? "").localeCompare(a.rejectedAt ?? "")),
+    [boardData.companies, matches]
+  );
 
-  const handleAddNew = () => {
-    setEditingCompany(null);
-    setIsModalOpen(true);
+  const filtered = columns.some((col) => (boardData.columns[col.stage.id]?.companyIds.length ?? 0) !== col.companies.length);
+
+  const onDragEnd = ({ destination, source, draggableId }: DropResult) => {
+    if (!destination) return;
+    if (destination.droppableId === source.droppableId && destination.index === source.index) return;
+
+    // Indexy z DnD se vztahují k zobrazenému (vyfiltrovanému) seznamu, proto pracujeme s id souseda.
+    const target = columns.find((c) => c.stage.id === destination.droppableId);
+    if (!target) return;
+    const visible = target.companies.filter((c) => c.id !== draggableId);
+    const before = visible[destination.index]?.id ?? null;
+    moveCompany(draggableId, destination.droppableId, before);
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="container mx-auto max-w-7xl px-6">
-        <div className="flex flex-col sm:flex-row justify-end items-center mb-8 gap-4">
-          <Button 
-            onClick={handleAddNew}
-            className="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white shadow-lg shadow-indigo-500/25 whitespace-nowrap h-12 px-6 rounded-xl w-full sm:w-auto"
-          >
-            <Plus className="mr-2 h-5 w-5" /> Přidat firmu
-          </Button>
+    <div className="scrollbar-thin overflow-x-auto px-4 pb-8 sm:px-6 lg:px-8">
+      <DragDropContext onDragEnd={onDragEnd}>
+        <div className="flex min-h-[calc(100vh-180px)] gap-3">
+          {columns.map(({ stage, companies }) => (
+            <Column key={stage.id} stage={stage} companies={companies} openTasksByCompany={openTasksByCompany} filtered={filtered} />
+          ))}
+
+          {showRejected ? (
+            <div className="flex w-[280px] shrink-0 flex-col xl:w-auto xl:min-w-[250px] xl:flex-1">
+              <div className="flex items-center gap-2 px-1 pb-2.5">
+                <StageDot stage="lead" rejected />
+                <h2 className="text-sm font-medium">Odmítnuté</h2>
+                <span className="tabular text-xs text-subtle">{rejected.length}</span>
+              </div>
+              <div className="flex flex-1 flex-col gap-1.5 rounded-xl border border-dashed border-border p-1.5">
+                {rejected.length === 0 ? (
+                  <p className="px-2 py-6 text-center text-xs text-subtle">Žádní odmítnutí klienti</p>
+                ) : (
+                  rejected.map((c) => (
+                    <div
+                      key={c.id}
+                      onClick={() => openCompany(c.id)}
+                      className="cursor-pointer rounded-lg border border-border bg-card p-3 opacity-80 transition hover:opacity-100"
+                    >
+                      <p className="truncate text-sm font-medium">{c.name}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Z fáze {getStage(c.status).label.toLowerCase()}
+                        {c.rejectedAt ? ` · ${formatRelative(c.rejectedAt)}` : ""}
+                      </p>
+                      <div className="mt-2 flex items-center justify-between">
+                        <span className="tabular text-xs text-muted-foreground">{formatCurrency(c.revenue)}</span>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            restoreCompany(c.id);
+                          }}
+                        >
+                          <RotateCcw /> Obnovit
+                        </Button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          ) : null}
         </div>
-      </div>
-
-      <div className="flex-1 overflow-x-auto pb-8 px-4">
-        <DragDropContext onDragEnd={onDragEnd}>
-          <div className="flex gap-4 h-full items-start w-max mx-auto px-2">
-            {boardData.columnOrder.map((colId) => {
-              const column = boardData.columns[colId];
-              const companies = column.companyIds
-                .map((companyId) => boardData.companies[companyId])
-                .filter(company => !company?.isRejected);
-
-              return (
-                <Column 
-                  key={column.id} 
-                  column={column} 
-                  companies={companies} 
-                  onEditCompany={handleEdit}
-                />
-              );
-            })}
-          </div>
-        </DragDropContext>
-      </div>
-
-      <CompanyModal 
-        isOpen={isModalOpen}
-        onOpenChange={setIsModalOpen}
-        company={editingCompany}
-      />
+      </DragDropContext>
     </div>
   );
 }

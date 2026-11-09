@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, isValidSession } from "@/lib/auth";
 import { BOARD_KEY, getRedis } from "@/lib/redis";
 import type { BoardData } from "@/types";
+import { looksLikeBoardData } from "@/lib/board";
+import { devRead, devStoreEnabled, devWrite } from "@/lib/devStore";
 
 export const dynamic = "force-dynamic";
 
@@ -16,23 +18,14 @@ function storeUnavailable() {
   );
 }
 
-/** Hrubá kontrola tvaru dat, ať se do úložiště nedostane nesmysl. */
-function looksLikeBoardData(value: unknown): value is BoardData {
-  if (!value || typeof value !== "object") return false;
-  const data = value as Partial<BoardData>;
-  return (
-    typeof data.companies === "object" && data.companies !== null &&
-    typeof data.columns === "object" && data.columns !== null &&
-    typeof data.tasks === "object" && data.tasks !== null &&
-    Array.isArray(data.columnOrder)
-  );
-}
-
 export async function GET(request: NextRequest) {
   if (!isValidSession(request.cookies.get(SESSION_COOKIE)?.value)) return unauthorized();
 
   const redis = getRedis();
-  if (!redis) return storeUnavailable();
+  if (!redis) {
+    if (devStoreEnabled()) return NextResponse.json({ data: await devRead<BoardData>() });
+    return storeUnavailable();
+  }
 
   try {
     const data = await redis.get<BoardData>(BOARD_KEY);
@@ -47,7 +40,7 @@ export async function PUT(request: NextRequest) {
   if (!isValidSession(request.cookies.get(SESSION_COOKIE)?.value)) return unauthorized();
 
   const redis = getRedis();
-  if (!redis) return storeUnavailable();
+  if (!redis && !devStoreEnabled()) return storeUnavailable();
 
   let payload: unknown;
   try {
@@ -61,7 +54,8 @@ export async function PUT(request: NextRequest) {
   }
 
   try {
-    await redis.set(BOARD_KEY, payload);
+    if (redis) await redis.set(BOARD_KEY, payload);
+    else await devWrite(payload);
     return NextResponse.json({ ok: true, savedAt: new Date().toISOString() });
   } catch (error) {
     console.error("Zápis do úložiště selhal", error);

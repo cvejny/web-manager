@@ -1,75 +1,71 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
+import React, { useMemo, useState } from "react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Segmented, StageDot } from "@/components/ui/bits";
+import { Checkbox, Field } from "@/components/modals/Field";
 import { useBoard } from "@/context/BoardContext";
-import { Task, Priority } from "@/types";
-import { Calendar as CalendarIcon, Clock } from "lucide-react";
+import { useUI } from "@/context/UIContext";
+import { Priority, Task } from "@/types";
+import { PRIORITIES } from "@/lib/meta";
+import { todayISODate } from "@/lib/format";
 
-interface TaskModalProps {
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-  task?: Task | null;
+export function TaskModal() {
+  const { taskEditor, closeTaskEditor } = useUI();
+
+  return (
+    <Dialog open={taskEditor.open} onOpenChange={(open) => !open && closeTaskEditor()}>
+      <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto p-0 sm:max-w-lg">
+        <TaskForm
+          key={taskEditor.nonce}
+          task={taskEditor.task}
+          presetCompanyId={taskEditor.companyId}
+          onDone={closeTaskEditor}
+        />
+      </DialogContent>
+    </Dialog>
+  );
 }
 
-export function TaskModal({ isOpen, onOpenChange, task }: TaskModalProps) {
-  const { boardData, addTask, updateTask } = useBoard();
-  
-  const [title, setTitle] = useState("");
-  const [companyId, setCompanyId] = useState("");
-  const [description, setDescription] = useState("");
-  const [priority, setPriority] = useState<Priority>("Medium");
-  const [dueDate, setDueDate] = useState("");
-  const [dueTime, setDueTime] = useState("");
-  const [isAllDay, setIsAllDay] = useState(true);
+function TaskForm({
+  task,
+  presetCompanyId,
+  onDone,
+}: {
+  task: Task | null;
+  presetCompanyId?: string;
+  onDone: () => void;
+}) {
+  const { boardData, addTask, updateTask, deleteTask } = useBoard();
 
-  const companies = Object.values(boardData.companies);
+  const companies = useMemo(
+    () =>
+      Object.values(boardData.companies)
+        .filter((c) => !c.isRejected || c.id === task?.companyId || c.id === presetCompanyId)
+        .sort((a, b) => a.name.localeCompare(b.name, "cs")),
+    [boardData.companies, task?.companyId, presetCompanyId]
+  );
 
-  useEffect(() => {
-    if (isOpen) {
-      if (task) {
-        setTitle(task.title);
-        setCompanyId(task.companyId);
-        setDescription(task.description || "");
-        setPriority(task.priority);
-        setDueDate(task.dueDate);
-        setDueTime(task.dueTime || "");
-        setIsAllDay(task.isAllDay);
-      } else {
-        setTitle("");
-        setCompanyId(companies[0]?.id || "");
-        setDescription("");
-        setPriority("Medium");
-        setDueDate(new Date().toISOString().split('T')[0]);
-        setDueTime("12:00");
-        setIsAllDay(true);
-      }
-    }
-  }, [isOpen, task]); // Removed companies from dependencies to prevent reset on every render
+  const [title, setTitle] = useState(task?.title ?? "");
+  const [companyId, setCompanyId] = useState(task?.companyId ?? presetCompanyId ?? companies[0]?.id ?? "");
+  const [description, setDescription] = useState(task?.description ?? "");
+  const [priority, setPriority] = useState<Priority>(task?.priority ?? "Medium");
+  const [dueDate, setDueDate] = useState(task?.dueDate ?? todayISODate());
+  const [dueTime, setDueTime] = useState(task?.dueTime ?? "09:00");
+  const [isAllDay, setIsAllDay] = useState(task?.isAllDay ?? true);
+
+  const selected = boardData.companies[companyId];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !companyId) return;
 
-    const taskData = {
-      title,
+    const data = {
+      title: title.trim(),
       companyId,
       description,
       priority,
@@ -78,122 +74,117 @@ export function TaskModal({ isOpen, onOpenChange, task }: TaskModalProps) {
       isAllDay,
     };
 
-    if (task) {
-      updateTask(task.id, taskData);
-    } else {
-      addTask(taskData);
-    }
-
-    onOpenChange(false);
+    if (task) updateTask(task.id, data);
+    else addTask(data);
+    onDone();
   };
 
-  return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl bg-white dark:bg-slate-900/90 border-black/20 dark:border-white/10 glass-card font-sans">
-        <DialogHeader>
-          <DialogTitle className="text-xl font-bold bg-gradient-to-r from-indigo-700 to-purple-800 dark:from-indigo-200 dark:to-purple-200 bg-clip-text text-transparent">
-            {task ? "Upravit úkol" : "Přidat nový úkol"}
-          </DialogTitle>
+  if (companies.length === 0) {
+    return (
+      <div>
+        <DialogHeader className="px-5 pt-5 pb-2">
+          <DialogTitle>Nový úkol</DialogTitle>
         </DialogHeader>
+        <p className="px-5 pb-5 text-sm text-muted-foreground">
+          Úkol se vždy váže ke klientovi. Nejdřív přidej prvního klienta.
+        </p>
+        <DialogFooter className="mx-0 mb-0">
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Zavřít
+          </Button>
+        </DialogFooter>
+      </div>
+    );
+  }
 
-        <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="title" className="font-bold text-black dark:text-slate-300">Název úkolu <span className="text-red-500">*</span></Label>
-            <Input 
-              id="title" 
-              value={title} 
-              onChange={e => setTitle(e.target.value)} 
-              required 
-              className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10"
-            />
-          </div>
+  return (
+    <form onSubmit={handleSubmit}>
+      <DialogHeader className="px-5 pt-5 pb-4">
+        <DialogTitle>{task ? "Upravit úkol" : "Nový úkol"}</DialogTitle>
+      </DialogHeader>
 
-          <div className="space-y-2">
-            <Label htmlFor="company" className="font-bold text-black dark:text-slate-300">Přiřadit k firmě <span className="text-red-500">*</span></Label>
-            <Select 
-              value={companyId} 
-              onValueChange={(val) => setCompanyId(val || "")}
-            >
-              <SelectTrigger className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10">
-                <SelectValue placeholder="Vyberte firmu">
-                  {companies.find(c => c.id === companyId)?.name}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent className="bg-white dark:bg-slate-800 border-black/20 dark:border-white/10">
-                {companies.map(c => (
-                  <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+      <div className="space-y-4 px-5 pb-5">
+        <Field label="Co je potřeba udělat" htmlFor="title" required>
+          <Input id="title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Poslat nabídku, zavolat…" />
+        </Field>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label className="font-bold text-black dark:text-slate-300">Datum splnění</Label>
-              <Input 
-                type="date" 
-                value={dueDate} 
-                onChange={e => setDueDate(e.target.value)}
-                className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10"
-              />
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label className="font-bold text-black dark:text-slate-300">Čas</Label>
-                <label className="flex items-center gap-2 text-xs text-slate-500 cursor-pointer">
-                  <input 
-                    type="checkbox" 
-                    checked={isAllDay} 
-                    onChange={e => setIsAllDay(e.target.checked)}
-                    className="rounded border-grey-300"
-                  />
-                  Celý den
-                </label>
-              </div>
-              <Input 
-                type="time" 
-                value={dueTime} 
-                onChange={e => setDueTime(e.target.value)}
-                disabled={isAllDay}
-                className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 disabled:opacity-30"
-              />
-            </div>
-          </div>
+        <Field label="Klient" required>
+          <Select value={companyId} onValueChange={(v) => setCompanyId(v || "")}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Vyber klienta">
+                {selected ? (
+                  <>
+                    <StageDot stage={selected.status} rejected={selected.isRejected} />
+                    {selected.name}
+                  </>
+                ) : null}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {companies.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  <StageDot stage={c.status} rejected={c.isRejected} />
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
 
-          <div className="space-y-2">
-            <Label className="font-bold text-black dark:text-slate-300">Priorita</Label>
-            <Select value={priority} onValueChange={(val) => setPriority(val as Priority)}>
-              <SelectTrigger className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent className="bg-white dark:bg-slate-800 border-black/20 dark:border-white/10">
-                <SelectItem value="High" className="text-red-500 font-bold">Vysoká</SelectItem>
-                <SelectItem value="Medium" className="text-yellow-600 font-bold">Střední</SelectItem>
-                <SelectItem value="Low" className="text-green-600 font-bold">Nízká</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Termín" htmlFor="dueDate">
+            <Input id="dueDate" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required />
+          </Field>
+          <Field
+            label="Čas"
+            htmlFor="dueTime"
+            aside={<Checkbox id="allDay" checked={isAllDay} onChange={setIsAllDay} label="Celý den" />}
+          >
+            <Input id="dueTime" type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} disabled={isAllDay} />
+          </Field>
+        </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="description" className="font-bold text-black dark:text-slate-300">Popis úkolu</Label>
-            <Textarea 
-              id="description" 
-              value={description} 
-              onChange={e => setDescription(e.target.value)}
-              className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 min-h-[100px]"
-            />
-          </div>
+        <Field label="Priorita">
+          <Segmented
+            value={priority}
+            onChange={setPriority}
+            className="w-full [&>button]:flex-1 [&>button]:justify-center"
+            options={PRIORITIES.map((p) => ({ value: p.id, label: p.label }))}
+          />
+        </Field>
 
-          <DialogFooter className="pt-4 border-t border-black/5 dark:border-white/5">
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-              Zrušit
-            </Button>
-            <Button type="submit" className="bg-gradient-to-r from-indigo-600 to-purple-700 text-white font-bold px-8 shadow-lg">
-              {task ? "Uložit změny" : "Vytvořit úkol"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        <Field label="Poznámka" htmlFor="description">
+          <Textarea id="description" value={description} onChange={(e) => setDescription(e.target.value)} className="min-h-20" />
+        </Field>
+      </div>
+
+      <DialogFooter className="mx-0 mb-0 sm:justify-between">
+        {task ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-danger hover:bg-danger/10 hover:text-danger"
+            onClick={() => {
+              if (window.confirm("Smazat tenhle úkol?")) {
+                deleteTask(task.id);
+                onDone();
+              }
+            }}
+          >
+            Smazat
+          </Button>
+        ) : (
+          <span />
+        )}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row">
+          <Button type="button" variant="ghost" onClick={onDone}>
+            Zrušit
+          </Button>
+          <Button type="submit" disabled={!title.trim() || !companyId}>
+            {task ? "Uložit změny" : "Vytvořit úkol"}
+          </Button>
+        </div>
+      </DialogFooter>
+    </form>
   );
 }

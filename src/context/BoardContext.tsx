@@ -1,7 +1,9 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from "react";
-import { BoardData, Company, Task, initialBoardData } from "@/types";
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
+import { BoardData, Company, Task } from "@/types";
+import { emptyBoard, normalizeBoardData, pushActivity } from "@/lib/board";
+import { todayISODate } from "@/lib/format";
 
 /** Klíč, pod kterým data ležela dřív jen v prohlížeči. Používá se k jednorázové migraci. */
 const LEGACY_STORAGE_KEY = "crm-board-data";
@@ -11,21 +13,28 @@ const SAVE_DEBOUNCE_MS = 600;
 
 export type SyncState = "loading" | "idle" | "saving" | "error";
 
+export type NewCompany = Omit<Company, "id" | "status">;
+export type NewTask = Omit<Task, "id" | "isCompleted" | "createdAt">;
+
 interface BoardContextType {
   boardData: BoardData;
   syncState: SyncState;
   syncError: string | null;
   replaceBoardData: (data: BoardData) => void;
-  addCompany: (company: Omit<Company, "id" | "status">, status?: string) => void;
+
+  addCompany: (company: NewCompany, status?: string) => string;
   updateCompany: (id: string, updatedFields: Partial<Company>) => void;
   deleteCompany: (id: string) => void;
-  moveCompany: (companyId: string, sourceCol: string, destCol: string, sourceIndex: number, destIndex: number) => void;
-  addTask: (task: Omit<Task, "id" | "isCompleted" | "createdAt">) => void;
+  /** Přesune firmu do sloupce; `beforeId` = firma, před kterou se má zařadit (jinak na konec). */
+  moveCompany: (companyId: string, destCol: string, beforeId?: string | null) => void;
+  logContact: (id: string) => void;
+  rejectCompany: (id: string) => void;
+  restoreCompany: (id: string) => void;
+
+  addTask: (task: NewTask) => string;
   updateTask: (id: string, updatedFields: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   toggleTaskStatus: (id: string) => void;
-  rejectCompany: (id: string) => void;
-  restoreCompany: (id: string) => void;
 }
 
 const BoardContext = createContext<BoardContextType | undefined>(undefined);
@@ -34,14 +43,16 @@ function readLocalBackup(): BoardData | null {
   try {
     const raw =
       localStorage.getItem(LOCAL_BACKUP_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as BoardData) : null;
+    return raw ? normalizeBoardData(JSON.parse(raw) as BoardData) : null;
   } catch {
     return null;
   }
 }
 
+const nowISO = () => new Date().toISOString();
+
 export function BoardProvider({ children }: { children: ReactNode }) {
-  const [boardData, setBoardData] = useState<BoardData>(initialBoardData);
+  const [boardData, setBoardData] = useState<BoardData>(emptyBoard);
   const [isLoaded, setIsLoaded] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>("loading");
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -49,7 +60,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Poslední podoba dat, o které víme, že je na serveru. Brání zbytečným zápisům. */
   const lastSynced = useRef<string | null>(null);
-  const latestData = useRef<BoardData>(initialBoardData);
+  const latestData = useRef<BoardData>(boardData);
 
   const persist = useCallback(async (data: BoardData, options?: { keepalive?: boolean }) => {
     const serialized = JSON.stringify(data);
@@ -94,7 +105,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
 
         if (body?.data) {
-          setBoardData(body.data);
+          const data = normalizeBoardData(body.data);
+          setBoardData(data);
           lastSynced.current = JSON.stringify(body.data);
           setSyncState("idle");
           return;
@@ -113,9 +125,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
 
         const local = readLocalBackup();
         if (local) setBoardData(local);
-        setSyncError(
-          error instanceof Error ? error.message : "Načtení dat ze serveru selhalo."
-        );
+        setSyncError(error instanceof Error ? error.message : "Načtení dat ze serveru selhalo.");
         setSyncState("error");
       } finally {
         if (!cancelled) setIsLoaded(true);
@@ -160,175 +170,254 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("visibilitychange", flush);
   }, [persist]);
 
+  /* ---------------------------------------------------------------- */
+  /* Firmy                                                             */
+  /* ---------------------------------------------------------------- */
+
   const replaceBoardData = (data: BoardData) => {
-    setBoardData(data);
+    setBoardData(normalizeBoardData(data));
   };
 
-  const addCompany = (companyData: Omit<Company, "id" | "status">, status: string = "lead") => {
-    const newId = crypto.randomUUID();
-    const newCompany: Company = {
+  const addCompany = (companyData: NewCompany, status: string = "lead") => {
+    const id = crypto.randomUUID();
+    const now = nowISO();
+    const company: Company = {
       ...companyData,
-      id: newId,
+      id,
       status,
+      createdAt: now,
+      updatedAt: now,
+      wonAt: status === "done" ? now : undefined,
     };
 
     setBoardData((prev) => {
-      const newCompanies = { ...prev.companies, [newId]: newCompany };
-      const newCol = {
-        ...prev.columns[status],
-        companyIds: [...prev.columns[status].companyIds, newId],
-      };
+      const column = prev.columns[status] ?? prev.columns.lead;
       return {
         ...prev,
-        companies: newCompanies,
-        columns: { ...prev.columns, [status]: newCol },
+        companies: { ...prev.companies, [id]: company },
+        columns: {
+          ...prev.columns,
+          [column.id]: { ...column, companyIds: [...column.companyIds, id] },
+        },
+        activity: pushActivity(prev, { type: "company_created", companyId: id, label: company.name, to: column.id }),
       };
     });
+
+    return id;
   };
 
   const updateCompany = (id: string, updatedFields: Partial<Company>) => {
-    setBoardData((prev) => ({
-      ...prev,
-      companies: {
-        ...prev.companies,
-        [id]: { ...prev.companies[id], ...updatedFields },
-      },
-    }));
+    setBoardData((prev) => {
+      if (!prev.companies[id]) return prev;
+      return {
+        ...prev,
+        companies: {
+          ...prev.companies,
+          [id]: { ...prev.companies[id], ...updatedFields, updatedAt: nowISO() },
+        },
+      };
+    });
   };
 
   const deleteCompany = (id: string) => {
     setBoardData((prev) => {
       const company = prev.companies[id];
       if (!company) return prev;
-      
-      const newCompanies = { ...prev.companies };
-      delete newCompanies[id];
 
-      const status = company.status;
-      const newCol = {
-        ...prev.columns[status],
-        companyIds: prev.columns[status].companyIds.filter((cId) => cId !== id),
+      const companies = { ...prev.companies };
+      delete companies[id];
+
+      // Úkoly smazané firmy by jinak visely jako "Neznámá firma".
+      const tasks = Object.fromEntries(
+        Object.entries(prev.tasks).filter(([, task]) => task.companyId !== id)
+      );
+
+      const column = prev.columns[company.status];
+      return {
+        ...prev,
+        companies,
+        tasks,
+        columns: column
+          ? { ...prev.columns, [column.id]: { ...column, companyIds: column.companyIds.filter((c) => c !== id) } }
+          : prev.columns,
+        activity: pushActivity(prev, { type: "company_deleted", label: company.name }),
       };
+    });
+  };
+
+  const moveCompany = (companyId: string, destCol: string, beforeId?: string | null) => {
+    setBoardData((prev) => {
+      const company = prev.companies[companyId];
+      const target = prev.columns[destCol];
+      if (!company || !target) return prev;
+
+      const fromCol = company.status;
+      const columns = { ...prev.columns };
+
+      if (columns[fromCol]) {
+        columns[fromCol] = {
+          ...columns[fromCol],
+          companyIds: columns[fromCol].companyIds.filter((c) => c !== companyId),
+        };
+      }
+
+      const base = columns[destCol].companyIds.filter((c) => c !== companyId);
+      const at = beforeId ? base.indexOf(beforeId) : -1;
+      columns[destCol] = {
+        ...columns[destCol],
+        companyIds: at >= 0 ? [...base.slice(0, at), companyId, ...base.slice(at)] : [...base, companyId],
+      };
+
+      if (fromCol === destCol) {
+        return { ...prev, columns };
+      }
+
+      const now = nowISO();
+      const updated: Company = {
+        ...company,
+        status: destCol,
+        updatedAt: now,
+        wonAt: destCol === "done" ? now : undefined,
+      };
+      // Přesun do "Kontaktováno" u dosud nekontaktované firmy = kontakt proběhl dnes.
+      if (destCol === "contacted" && !company.isContacted) {
+        updated.isContacted = true;
+        updated.lastContact = todayISODate();
+      }
 
       return {
         ...prev,
-        companies: newCompanies,
-        columns: { ...prev.columns, [status]: newCol },
+        columns,
+        companies: { ...prev.companies, [companyId]: updated },
+        activity: pushActivity(prev, {
+          type: "stage_changed",
+          companyId,
+          label: company.name,
+          from: fromCol,
+          to: destCol,
+        }),
       };
     });
   };
 
-  const moveCompany = (companyId: string, sourceCol: string, destCol: string, sourceIndex: number, destIndex: number) => {
+  const logContact = (id: string) => {
     setBoardData((prev) => {
-      if (sourceCol === destCol) {
-        const column = prev.columns[sourceCol];
-        const newCompanyIds = Array.from(column.companyIds);
-        newCompanyIds.splice(sourceIndex, 1);
-        newCompanyIds.splice(destIndex, 0, companyId);
-        
-        return {
-          ...prev,
-          columns: {
-            ...prev.columns,
-            [sourceCol]: { ...column, companyIds: newCompanyIds },
-          },
-        };
-      } else {
-        const srcCol = prev.columns[sourceCol];
-        const dstCol = prev.columns[destCol];
-        
-        const newSrcIds = Array.from(srcCol.companyIds);
-        newSrcIds.splice(sourceIndex, 1);
-        
-        const newDstIds = Array.from(dstCol.companyIds);
-        newDstIds.splice(destIndex, 0, companyId);
-        
-        return {
-          ...prev,
-          companies: {
-            ...prev.companies,
-            [companyId]: { ...prev.companies[companyId], status: destCol },
-          },
-          columns: {
-            ...prev.columns,
-            [sourceCol]: { ...srcCol, companyIds: newSrcIds },
-            [destCol]: { ...dstCol, companyIds: newDstIds },
-          },
-        };
-      }
+      const company = prev.companies[id];
+      if (!company) return prev;
+      return {
+        ...prev,
+        companies: {
+          ...prev.companies,
+          [id]: { ...company, isContacted: true, lastContact: todayISODate(), updatedAt: nowISO() },
+        },
+        activity: pushActivity(prev, { type: "contact_logged", companyId: id, label: company.name }),
+      };
     });
   };
 
-  const addTask = (taskData: Omit<Task, "id" | "isCompleted" | "createdAt">) => {
-    const newId = crypto.randomUUID();
-    const newTask: Task = {
-      ...taskData,
-      id: newId,
-      isCompleted: false,
-      createdAt: new Date().toISOString(),
-    };
+  const rejectCompany = (id: string) => {
+    setBoardData((prev) => {
+      const company = prev.companies[id];
+      if (!company) return prev;
+      const now = nowISO();
+      return {
+        ...prev,
+        companies: { ...prev.companies, [id]: { ...company, isRejected: true, rejectedAt: now, updatedAt: now } },
+        activity: pushActivity(prev, { type: "rejected", companyId: id, label: company.name }),
+      };
+    });
+  };
+
+  const restoreCompany = (id: string) => {
+    setBoardData((prev) => {
+      const company = prev.companies[id];
+      if (!company) return prev;
+      return {
+        ...prev,
+        companies: {
+          ...prev.companies,
+          [id]: { ...company, isRejected: false, rejectedAt: undefined, updatedAt: nowISO() },
+        },
+        activity: pushActivity(prev, { type: "restored", companyId: id, label: company.name }),
+      };
+    });
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* Úkoly                                                             */
+  /* ---------------------------------------------------------------- */
+
+  const addTask = (taskData: NewTask) => {
+    const id = crypto.randomUUID();
+    const task: Task = { ...taskData, id, isCompleted: false, createdAt: nowISO() };
 
     setBoardData((prev) => ({
       ...prev,
-      tasks: { ...prev.tasks, [newId]: newTask },
+      tasks: { ...prev.tasks, [id]: task },
+      activity: pushActivity(prev, { type: "task_created", taskId: id, companyId: task.companyId, label: task.title }),
     }));
+
+    return id;
   };
 
   const updateTask = (id: string, updatedFields: Partial<Task>) => {
-    setBoardData((prev) => ({
-      ...prev,
-      tasks: {
-        ...prev.tasks,
-        [id]: { ...prev.tasks[id], ...updatedFields },
-      },
-    }));
+    setBoardData((prev) => {
+      if (!prev.tasks[id]) return prev;
+      return { ...prev, tasks: { ...prev.tasks, [id]: { ...prev.tasks[id], ...updatedFields } } };
+    });
   };
 
   const deleteTask = (id: string) => {
     setBoardData((prev) => {
-      const newTasks = { ...prev.tasks };
-      delete newTasks[id];
-      return { ...prev, tasks: newTasks };
+      const tasks = { ...prev.tasks };
+      delete tasks[id];
+      return { ...prev, tasks };
     });
   };
 
   const toggleTaskStatus = (id: string) => {
-    setBoardData((prev) => ({
-      ...prev,
-      tasks: {
-        ...prev.tasks,
-        [id]: { ...prev.tasks[id], isCompleted: !prev.tasks[id].isCompleted },
-      },
-    }));
-  };
-
-  const rejectCompany = (id: string) => {
-    updateCompany(id, { isRejected: true });
-  };
-
-  const restoreCompany = (id: string) => {
-    updateCompany(id, { isRejected: false });
+    setBoardData((prev) => {
+      const task = prev.tasks[id];
+      if (!task) return prev;
+      const isCompleted = !task.isCompleted;
+      return {
+        ...prev,
+        tasks: {
+          ...prev.tasks,
+          [id]: { ...task, isCompleted, completedAt: isCompleted ? nowISO() : undefined },
+        },
+        activity: pushActivity(prev, {
+          type: isCompleted ? "task_completed" : "task_reopened",
+          taskId: id,
+          companyId: task.companyId,
+          label: task.title,
+        }),
+      };
+    });
   };
 
   if (!isLoaded) return null;
 
   return (
-    <BoardContext.Provider value={{ 
-      boardData, 
-      syncState,
-      syncError,
-      replaceBoardData,
-      addCompany, 
-      updateCompany, 
-      deleteCompany, 
-      moveCompany,
-      addTask,
-      updateTask,
-      deleteTask,
-      toggleTaskStatus,
-      rejectCompany,
-      restoreCompany
-    }}>
+    <BoardContext.Provider
+      value={{
+        boardData,
+        syncState,
+        syncError,
+        replaceBoardData,
+        addCompany,
+        updateCompany,
+        deleteCompany,
+        moveCompany,
+        logContact,
+        rejectCompany,
+        restoreCompany,
+        addTask,
+        updateTask,
+        deleteTask,
+        toggleTaskStatus,
+      }}
+    >
       {children}
     </BoardContext.Provider>
   );

@@ -1,230 +1,208 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
+import React, { useState } from "react";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Segmented, StageDot } from "@/components/ui/bits";
+import { Checkbox, Field, FormSection } from "@/components/modals/Field";
 import { useBoard } from "@/context/BoardContext";
+import { useUI } from "@/context/UIContext";
 import { Company, Priority } from "@/types";
+import { PRIORITIES, SOURCES, STAGES, getStage } from "@/lib/meta";
+import { todayISODate } from "@/lib/format";
 
-interface CompanyModalProps {
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-  company?: Company | null;
+export function CompanyModal() {
+  const { companyEditor, closeCompanyEditor } = useUI();
+
+  return (
+    <Dialog open={companyEditor.open} onOpenChange={(open) => !open && closeCompanyEditor()}>
+      <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto p-0 sm:max-w-2xl">
+        <CompanyForm
+          key={companyEditor.nonce}
+          company={companyEditor.company}
+          initialStatus={companyEditor.status}
+          onDone={closeCompanyEditor}
+        />
+      </DialogContent>
+    </Dialog>
+  );
 }
 
-export function CompanyModal({ isOpen, onOpenChange, company }: CompanyModalProps) {
-  const { addCompany, updateCompany, rejectCompany } = useBoard();
-  
-  const [name, setName] = useState("");
-  const [website, setWebsite] = useState("");
-  const [email, setEmail] = useState("");
-  const [address, setAddress] = useState("");
-  const [phone, setPhone] = useState("");
-  const [isContacted, setIsContacted] = useState(false);
-  const [lastContact, setLastContact] = useState("");
-  const [notes, setNotes] = useState("");
-  const [priority, setPriority] = useState<Priority>("Medium");
-  const [revenue, setRevenue] = useState("");
-  const [status, setStatus] = useState("lead");
+function CompanyForm({
+  company,
+  initialStatus,
+  onDone,
+}: {
+  company: Company | null;
+  initialStatus?: string;
+  onDone: () => void;
+}) {
+  const { addCompany, updateCompany, moveCompany } = useBoard();
 
-  useEffect(() => {
-    if (company) {
-      setName(company.name);
-      setWebsite(company.website);
-      setEmail(company.email || "");
-      setAddress(company.address);
-      setPhone(company.phone || "");
-      setIsContacted(company.isContacted ?? true);
-      setLastContact(company.lastContact);
-      setNotes(company.notes);
-      setPriority(company.priority);
-      setRevenue(company.revenue.toString());
-      setStatus(company.status);
-    } else {
-      setName("");
-      setWebsite("");
-      setEmail("");
-      setAddress("");
-      setPhone("");
-      setIsContacted(false);
-      setLastContact(new Date().toISOString().split('T')[0]);
-      setNotes("");
-      setPriority("Medium");
-      setRevenue("0");
-      setStatus("lead");
-    }
-  }, [company, isOpen]);
+  const [name, setName] = useState(company?.name ?? "");
+  const [website, setWebsite] = useState(company?.website ?? "");
+  const [revenue, setRevenue] = useState(company ? String(company.revenue ?? 0) : "");
+  const [contactPerson, setContactPerson] = useState(company?.contactPerson ?? "");
+  const [email, setEmail] = useState(company?.email ?? "");
+  const [phone, setPhone] = useState(company?.phone ?? "");
+  const [address, setAddress] = useState(company?.address ?? "");
+  const [status, setStatus] = useState(company?.status ?? initialStatus ?? "lead");
+  const [priority, setPriority] = useState<Priority>(company?.priority ?? "Medium");
+  const [source, setSource] = useState(company?.source ?? "");
+  const [isContacted, setIsContacted] = useState(company ? company.isContacted ?? true : false);
+  const [lastContact, setLastContact] = useState(company?.lastContact || todayISODate());
+  const [notes, setNotes] = useState(company?.notes ?? "");
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    
     if (!name.trim()) return;
 
-    if (company) {
-      updateCompany(company.id, {
-        name,
-        website,
-        email,
-        address,
-        phone,
-        isContacted,
-        lastContact,
-        notes,
-        priority,
-        revenue: Number(revenue) || 0,
-      });
-    } else {
-      addCompany({
-        name,
-        website,
-        email,
-        address,
-        phone,
-        isContacted,
-        lastContact,
-        notes,
-        priority,
-        revenue: Number(revenue) || 0,
-      }, status);
-    }
+    const fields = {
+      name: name.trim(),
+      website: website.trim(),
+      revenue: Number(String(revenue).replace(/\s/g, "")) || 0,
+      contactPerson: contactPerson.trim() || undefined,
+      email: email.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      priority,
+      source: source.trim() || undefined,
+      isContacted,
+      lastContact: isContacted ? lastContact : "",
+      notes,
+    };
 
-    onOpenChange(false);
+    if (company) {
+      updateCompany(company.id, fields);
+      if (status !== company.status) moveCompany(company.id, status);
+    } else {
+      addCompany(fields, status);
+    }
+    onDone();
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl bg-white dark:bg-slate-900/90 border-black/20 dark:border-white/10 text-black dark:text-slate-200 glass-card">
-        <DialogHeader>
-          <DialogTitle className="text-xl font-bold bg-gradient-to-r from-indigo-700 to-purple-800 dark:from-indigo-200 dark:to-purple-200 bg-clip-text text-transparent">
-            {company ? "Upravit firmu" : "Přidat novou firmu"}
-          </DialogTitle>
-        </DialogHeader>
-        
-        <form onSubmit={handleSubmit} className="space-y-5 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="name" className="text-black font-semibold dark:text-slate-300 dark:font-normal">Název firmy <span className="text-red-600 dark:text-red-400">*</span></Label>
-            <Input id="name" value={name} onChange={e => setName(e.target.value)} required className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus-visible:ring-indigo-500/50 text-black dark:text-slate-200" />
-          </div>
-          
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="website" className="text-black font-semibold dark:text-slate-300 dark:font-normal">Webová adresa</Label>
-              <Input id="website" placeholder="www.example.com" value={website} onChange={e => setWebsite(e.target.value)} className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus-visible:ring-indigo-500/50 text-black dark:text-slate-200" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="revenue" className="text-black font-semibold dark:text-slate-300 dark:font-normal">Předpokládaná cena (Kč)</Label>
-              <Input id="revenue" type="number" placeholder="50000" value={revenue} onChange={e => setRevenue(e.target.value)} className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus-visible:ring-indigo-500/50 text-black dark:text-slate-200" />
-            </div>
-          </div>
+    <form onSubmit={handleSubmit}>
+      <DialogHeader className="px-5 pt-5 pb-4">
+        <DialogTitle>{company ? "Upravit klienta" : "Nový klient"}</DialogTitle>
+        <DialogDescription>
+          {company ? "Změny se uloží hned po potvrzení." : "Stačí název — zbytek můžeš doplnit později."}
+        </DialogDescription>
+      </DialogHeader>
 
-          <div className="space-y-2">
-            <Label htmlFor="email" className="text-black font-semibold dark:text-slate-300 dark:font-normal">E-mail firmy</Label>
-            <Input id="email" type="email" placeholder="info@firma.cz" value={email} onChange={e => setEmail(e.target.value)} className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus-visible:ring-indigo-500/50 text-black dark:text-slate-200" />
+      <div className="space-y-6 px-5 pb-5">
+        <FormSection>
+          <Field label="Název firmy" htmlFor="name" required>
+            <Input id="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} required placeholder="Např. Kavárna U Mostu" />
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Web" htmlFor="website">
+              <Input id="website" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="firma.cz" />
+            </Field>
+            <Field label="Hodnota zakázky (Kč)" htmlFor="revenue">
+              <Input
+                id="revenue"
+                inputMode="numeric"
+                value={revenue}
+                onChange={(e) => setRevenue(e.target.value.replace(/[^\d\s]/g, ""))}
+                placeholder="45 000"
+                className="tabular"
+              />
+            </Field>
           </div>
+        </FormSection>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="address" className="text-black font-semibold dark:text-slate-300 dark:font-normal">Fyzická adresa</Label>
-              <Input id="address" value={address} onChange={e => setAddress(e.target.value)} className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus-visible:ring-indigo-500/50 text-black dark:text-slate-200" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="phone" className="text-black font-semibold dark:text-slate-300 dark:font-normal">Telefonní číslo</Label>
-              <Input id="phone" value={phone} onChange={e => setPhone(e.target.value)} className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus-visible:ring-indigo-500/50 text-black dark:text-slate-200" />
-            </div>
+        <FormSection title="Kontakt">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Kontaktní osoba" htmlFor="contactPerson">
+              <Input id="contactPerson" value={contactPerson} onChange={(e) => setContactPerson(e.target.value)} placeholder="Jan Novák" />
+            </Field>
+            <Field label="E-mail" htmlFor="email">
+              <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="info@firma.cz" />
+            </Field>
+            <Field label="Telefon" htmlFor="phone">
+              <Input id="phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+420 …" />
+            </Field>
+            <Field label="Adresa" htmlFor="address">
+              <Input id="address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Ulice, město" />
+            </Field>
           </div>
+        </FormSection>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label className="text-black font-semibold dark:text-slate-300 dark:font-normal">Priorita</Label>
-              <Select value={priority} onValueChange={(val) => setPriority(val as Priority)}>
-                <SelectTrigger className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus:ring-indigo-500/50 text-black dark:text-slate-200">
-                  <SelectValue placeholder="Vyberte prioritu" />
+        <FormSection title="Obchod">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Fáze">
+              <Select value={status} onValueChange={(v) => setStatus(v || "lead")}>
+                <SelectTrigger className="w-full">
+                  <SelectValue>
+                    <StageDot stage={status} />
+                    {getStage(status).label}
+                  </SelectValue>
                 </SelectTrigger>
-                <SelectContent className="bg-white dark:bg-slate-800 border-black/20 dark:border-white/10 text-black dark:text-slate-200">
-                  <SelectItem value="High" className="text-red-600 font-semibold dark:text-red-400 focus:bg-slate-100 dark:focus:bg-white/5">Vysoká</SelectItem>
-                  <SelectItem value="Medium" className="text-yellow-600 font-semibold dark:text-yellow-400 focus:bg-slate-100 dark:focus:bg-white/5">Střední</SelectItem>
-                  <SelectItem value="Low" className="text-green-600 font-semibold dark:text-green-400 focus:bg-slate-100 dark:focus:bg-white/5">Nízká</SelectItem>
+                <SelectContent>
+                  {STAGES.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      <StageDot stage={s.id} />
+                      {s.label}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
-            </div>
-            
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="lastContact" className="text-black font-semibold dark:text-slate-300 dark:font-normal">Datum posledního kontaktu</Label>
-                <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
-                  <input type="checkbox" checked={!isContacted} onChange={e => setIsContacted(!e.target.checked)} className="rounded border-black/20 dark:border-white/10 bg-white dark:bg-slate-800/50 text-indigo-600 focus:ring-indigo-500/50" />
-                  Zatím nekontaktováno
-                </label>
-              </div>
-              <Input id="lastContact" type="date" value={lastContact} onChange={e => setLastContact(e.target.value)} disabled={!isContacted} className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus-visible:ring-indigo-500/50 disabled:opacity-50 text-black dark:text-slate-200" />
-            </div>
+            </Field>
+            <Field label="Priorita">
+              <Segmented
+                value={priority}
+                onChange={setPriority}
+                className="w-full [&>button]:flex-1 [&>button]:justify-center"
+                options={PRIORITIES.map((p) => ({ value: p.id, label: p.label }))}
+              />
+            </Field>
+            <Field label="Zdroj" htmlFor="source" hint="Odkud klient přišel — kvůli statistice.">
+              <Input id="source" list="source-options" value={source} onChange={(e) => setSource(e.target.value)} placeholder="Doporučení" />
+              <datalist id="source-options">
+                {SOURCES.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+            </Field>
+            <Field
+              label="Poslední kontakt"
+              htmlFor="lastContact"
+              aside={<Checkbox id="notContacted" checked={!isContacted} onChange={(v) => setIsContacted(!v)} label="Zatím ne" />}
+            >
+              <Input
+                id="lastContact"
+                type="date"
+                value={lastContact}
+                onChange={(e) => setLastContact(e.target.value)}
+                disabled={!isContacted}
+              />
+            </Field>
           </div>
-          
-          {!company && (
-            <div className="space-y-2">
-              <Label className="text-black font-semibold dark:text-slate-300 dark:font-normal">Výchozí status (sloupec)</Label>
-              <Select value={status} onValueChange={(val) => setStatus(val || "lead")}>
-                <SelectTrigger className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 focus:ring-indigo-500/50 text-black dark:text-slate-200">
-                  <SelectValue placeholder="Vyberte sloupec" />
-                </SelectTrigger>
-                <SelectContent className="bg-white dark:bg-slate-800 border-black/20 dark:border-white/10 text-black dark:text-slate-200">
-                  <SelectItem value="lead" className="focus:bg-slate-100 dark:focus:bg-white/5">Potenciální (Lead)</SelectItem>
-                  <SelectItem value="contacted" className="focus:bg-slate-100 dark:focus:bg-white/5">Kontaktováno</SelectItem>
-                  <SelectItem value="in-progress" className="focus:bg-slate-100 dark:focus:bg-white/5">V realizaci</SelectItem>
-                  <SelectItem value="done" className="focus:bg-slate-100 dark:focus:bg-white/5">Hotovo</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          )}
+        </FormSection>
 
-          <div className="space-y-2">
-            <Label htmlFor="notes" className="text-black font-semibold dark:text-slate-300 dark:font-normal">Poznámky</Label>
-            <Textarea id="notes" value={notes} onChange={e => setNotes(e.target.value)} className="bg-white dark:bg-slate-800/50 border-black/20 dark:border-white/10 min-h-[80px] focus-visible:ring-indigo-500/50 text-black dark:text-slate-200" />
-          </div>
+        <Field label="Poznámky" htmlFor="notes">
+          <Textarea
+            id="notes"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="min-h-24"
+            placeholder="Co klient chce, rozpočet, termíny…"
+          />
+        </Field>
+      </div>
 
-          <DialogFooter className="pt-4 border-t border-black/20 dark:border-white/10 flex items-center justify-between sm:justify-between">
-            <div className="flex gap-2">
-              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="hover:bg-red-50 hover:dark:bg-red-500/20 hover:text-red-700 hover:dark:text-red-300 text-slate-700 dark:text-slate-400 transition-colors">
-                Zrušit
-              </Button>
-              {company && company.status === "contacted" && (
-                <Button 
-                  type="button" 
-                  variant="outline" 
-                  onClick={() => {
-                    if (confirm("Opravdu přesunout do odmítnutých?")) {
-                      rejectCompany(company.id);
-                      onOpenChange(false);
-                    }
-                  }}
-                  className="border-red-500/50 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
-                >
-                  Odmítnuto
-                </Button>
-              )}
-            </div>
-            <Button type="submit" className="bg-gradient-to-r from-indigo-600 to-purple-700 hover:from-indigo-700 hover:to-purple-800 text-white shadow-lg font-bold">
-              {company ? "Uložit změny" : "Přidat firmu"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+      <DialogFooter className="mx-0 mb-0">
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Zrušit
+        </Button>
+        <Button type="submit" disabled={!name.trim()}>
+          {company ? "Uložit změny" : "Přidat klienta"}
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
