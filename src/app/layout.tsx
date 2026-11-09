@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { BoardProvider } from "@/context/BoardContext";
 import { ThemeProvider } from "@/components/theme-provider";
+import { AuthGate } from "@/components/auth/AuthGate";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -35,9 +36,11 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <BoardProvider>
-            {children}
-          </BoardProvider>
+          <AuthGate>
+            <BoardProvider>
+              {children}
+            </BoardProvider>
+          </AuthGate>
         </ThemeProvider>
       </body>
     </html>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Lock, ArrowRight } from "lucide-react";
 
 interface LoginScreenProps {
@@ -9,16 +9,35 @@ interface LoginScreenProps {
 
 export function LoginScreen({ onLogin }: LoginScreenProps) {
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password === "panthers") {
-      localStorage.setItem("websorter_auth", "true");
-      onLogin();
-    } else {
-      setError(true);
+    if (isSubmitting) return;
+
+    setIsSubmitting(true);
+    setError(null);
+
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+
+      if (response.ok) {
+        onLogin();
+        return;
+      }
+
+      const body = await response.json().catch(() => null);
+      setError(body?.error ?? "Nesprávné heslo. Zkuste to znovu.");
       setPassword("");
+    } catch {
+      setError("Server neodpovídá. Zkuste to prosím znovu.");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -47,9 +66,10 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
-                  setError(false);
+                  setError(null);
                 }}
                 placeholder="Zadejte heslo..."
+                disabled={isSubmitting}
                 className={`w-full px-4 py-3 rounded-xl border bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 transition-all ${
                   error 
                     ? "border-red-500 focus:ring-red-500/50" 
@@ -60,16 +80,17 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
             </div>
             {error && (
               <p className="text-sm text-red-500 text-center animate-in slide-in-from-top-1">
-                Nesprávné heslo. Zkuste to znovu.
+                {error}
               </p>
             )}
           </div>
 
           <button
             type="submit"
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-medium shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group"
+            disabled={isSubmitting}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-medium shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 group disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Vstoupit
+            {isSubmitting ? "Ověřuji..." : "Vstoupit"}
             <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
           </button>
         </form>

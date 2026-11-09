@@ -1,10 +1,21 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from "react";
 import { BoardData, Company, Task, initialBoardData } from "@/types";
+
+/** Klíč, pod kterým data ležela dřív jen v prohlížeči. Používá se k jednorázové migraci. */
+const LEGACY_STORAGE_KEY = "crm-board-data";
+/** Lokální kopie pro případ, že server zrovna není dostupný. */
+const LOCAL_BACKUP_KEY = "web-manager:last-known-board";
+const SAVE_DEBOUNCE_MS = 600;
+
+export type SyncState = "loading" | "idle" | "saving" | "error";
 
 interface BoardContextType {
   boardData: BoardData;
+  syncState: SyncState;
+  syncError: string | null;
+  replaceBoardData: (data: BoardData) => void;
   addCompany: (company: Omit<Company, "id" | "status">, status?: string) => void;
   updateCompany: (id: string, updatedFields: Partial<Company>) => void;
   deleteCompany: (id: string) => void;
@@ -19,27 +30,139 @@ interface BoardContextType {
 
 const BoardContext = createContext<BoardContextType | undefined>(undefined);
 
+function readLocalBackup(): BoardData | null {
+  try {
+    const raw =
+      localStorage.getItem(LOCAL_BACKUP_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as BoardData) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function BoardProvider({ children }: { children: ReactNode }) {
   const [boardData, setBoardData] = useState<BoardData>(initialBoardData);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [syncState, setSyncState] = useState<SyncState>("loading");
+  const [syncError, setSyncError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const saved = localStorage.getItem("crm-board-data");
-    if (saved) {
-      try {
-        setBoardData(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to parse board data", e);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Poslední podoba dat, o které víme, že je na serveru. Brání zbytečným zápisům. */
+  const lastSynced = useRef<string | null>(null);
+  const latestData = useRef<BoardData>(initialBoardData);
+
+  const persist = useCallback(async (data: BoardData, options?: { keepalive?: boolean }) => {
+    const serialized = JSON.stringify(data);
+    if (serialized === lastSynced.current) return;
+
+    setSyncState("saving");
+    try {
+      const response = await fetch("/api/data", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: serialized,
+        keepalive: options?.keepalive,
+      });
+
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error ?? "Uložení na server selhalo.");
       }
+
+      lastSynced.current = serialized;
+      setSyncError(null);
+      setSyncState("idle");
+    } catch (error) {
+      setSyncError(error instanceof Error ? error.message : "Uložení na server selhalo.");
+      setSyncState("error");
     }
-    setIsLoaded(true);
   }, []);
 
+  // Načtení dat ze serveru (a jednorázová migrace z prohlížeče).
   useEffect(() => {
-    if (isLoaded) {
-      localStorage.setItem("crm-board-data", JSON.stringify(boardData));
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const response = await fetch("/api/data", { cache: "no-store" });
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          throw new Error(body?.error ?? "Načtení dat ze serveru selhalo.");
+        }
+
+        const body = await response.json();
+        if (cancelled) return;
+
+        if (body?.data) {
+          setBoardData(body.data);
+          lastSynced.current = JSON.stringify(body.data);
+          setSyncState("idle");
+          return;
+        }
+
+        // V úložišti zatím nic není - vezmeme, co leží v prohlížeči, a vytlačíme to nahoru.
+        const local = readLocalBackup();
+        if (local) {
+          setBoardData(local);
+          await persist(local);
+        } else {
+          setSyncState("idle");
+        }
+      } catch (error) {
+        if (cancelled) return;
+
+        const local = readLocalBackup();
+        if (local) setBoardData(local);
+        setSyncError(
+          error instanceof Error ? error.message : "Načtení dat ze serveru selhalo."
+        );
+        setSyncState("error");
+      } finally {
+        if (!cancelled) setIsLoaded(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [persist]);
+
+  // Každá změna se zazálohuje lokálně a se zpožděním odešle na server.
+  useEffect(() => {
+    latestData.current = boardData;
+    if (!isLoaded) return;
+
+    try {
+      localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(boardData));
+    } catch {
+      // např. plné nebo zakázané úložiště - server je stejně hlavní zdroj
     }
-  }, [boardData, isLoaded]);
+
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      void persist(boardData);
+    }, SAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+    };
+  }, [boardData, isLoaded, persist]);
+
+  // Když se zavírá karta, dourovnáme rozdělanou změnu, ať se neztratí.
+  useEffect(() => {
+    const flush = () => {
+      if (document.visibilityState !== "hidden") return;
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      void persist(latestData.current, { keepalive: true });
+    };
+
+    document.addEventListener("visibilitychange", flush);
+    return () => document.removeEventListener("visibilitychange", flush);
+  }, [persist]);
+
+  const replaceBoardData = (data: BoardData) => {
+    setBoardData(data);
+  };
 
   const addCompany = (companyData: Omit<Company, "id" | "status">, status: string = "lead") => {
     const newId = crypto.randomUUID();
@@ -192,6 +315,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   return (
     <BoardContext.Provider value={{ 
       boardData, 
+      syncState,
+      syncError,
+      replaceBoardData,
       addCompany, 
       updateCompany, 
       deleteCompany, 

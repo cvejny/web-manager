@@ -5,6 +5,7 @@ import { useBoard } from "@/context/BoardContext";
 import Link from "next/link";
 import { Layers, CircleDollarSign, Loader2, Moon, Sun, CheckSquare } from "lucide-react";
 import { useTheme } from "next-themes";
+import { DataActions } from "@/components/layout/DataActions";
 
 export function Header() {
   const { boardData } = useBoard();
@@ -48,6 +49,8 @@ export function Header() {
         </Link>
         
         <div className="flex items-center gap-4">
+          <DataActions />
+
           <button
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             className="p-2 mr-2 rounded-xl bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border border-black/10 dark:border-transparent"
