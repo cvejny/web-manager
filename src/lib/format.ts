@@ -89,3 +89,16 @@ export function initials(name: string): string {
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
+
+/** "úterý 10. listopadu" -> "Úterý 10. listopadu" (CSS capitalize by zvětšil každé slovo). */
+export function capitalizeFirst(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** České tvary: plural(1, "úkol", "úkoly", "úkolů") -> "úkol". */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(n);
+  if (abs === 1) return one;
+  if (abs >= 2 && abs <= 4) return few;
+  return many;
+}

@@ -1,9 +1,11 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
-import { BoardData, Company, Task } from "@/types";
+import { addMonths, addQuarters, addWeeks, addYears, format, startOfDay } from "date-fns";
+import { BoardData, ChecklistItem, Company, RepeatRule, Task } from "@/types";
 import { emptyBoard, normalizeBoardData, pushActivity } from "@/lib/board";
-import { todayISODate } from "@/lib/format";
+import { toDate, todayISODate } from "@/lib/format";
+import { CHECKLIST_TEMPLATE } from "@/lib/meta";
 
 /** Klíč, pod kterým data ležela dřív jen v prohlížeči. Používá se k jednorázové migraci. */
 const LEGACY_STORAGE_KEY = "crm-board-data";
@@ -27,7 +29,7 @@ interface BoardContextType {
   deleteCompany: (id: string) => void;
   /** Přesune firmu do sloupce; `beforeId` = firma, před kterou se má zařadit (jinak na konec). */
   moveCompany: (companyId: string, destCol: string, beforeId?: string | null) => void;
-  logContact: (id: string) => void;
+  logContact: (id: string, details?: { note?: string; channel?: string }) => void;
   rejectCompany: (id: string) => void;
   restoreCompany: (id: string) => void;
 
@@ -35,6 +37,15 @@ interface BoardContextType {
   updateTask: (id: string, updatedFields: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   toggleTaskStatus: (id: string) => void;
+
+  startChecklist: (companyId: string) => void;
+  addChecklistItem: (companyId: string, label: string) => void;
+  toggleChecklistItem: (companyId: string, itemId: string) => void;
+  renameChecklistItem: (companyId: string, itemId: string, label: string) => void;
+  removeChecklistItem: (companyId: string, itemId: string) => void;
+
+  /** Aktuální stav dat - pro "Vrátit" po smazání. */
+  getSnapshot: () => BoardData;
 }
 
 const BoardContext = createContext<BoardContextType | undefined>(undefined);
@@ -50,6 +61,27 @@ function readLocalBackup(): BoardData | null {
 }
 
 const nowISO = () => new Date().toISOString();
+
+function templateChecklist(): ChecklistItem[] {
+  return CHECKLIST_TEMPLATE.map((label) => ({ id: crypto.randomUUID(), label, done: false }));
+}
+
+const STEP: Record<RepeatRule, (d: Date) => Date> = {
+  weekly: (d) => addWeeks(d, 1),
+  monthly: (d) => addMonths(d, 1),
+  quarterly: (d) => addQuarters(d, 1),
+  yearly: (d) => addYears(d, 1),
+};
+
+/** Další termín opakovaného úkolu - první výskyt, který už není v minulosti. */
+export function nextOccurrence(dueDate: string, rule: RepeatRule): string {
+  const today = startOfDay(new Date());
+  let d = toDate(dueDate) ?? today;
+  do {
+    d = STEP[rule](d);
+  } while (d < today);
+  return format(d, "yyyy-MM-dd");
+}
 
 export function BoardProvider({ children }: { children: ReactNode }) {
   const [boardData, setBoardData] = useState<BoardData>(emptyBoard);
@@ -188,6 +220,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       createdAt: now,
       updatedAt: now,
       wonAt: status === "done" ? now : undefined,
+      checklist: status === "in-progress" && !companyData.checklist?.length ? templateChecklist() : companyData.checklist,
     };
 
     setBoardData((prev) => {
@@ -279,6 +312,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         updatedAt: now,
         wonAt: destCol === "done" ? now : undefined,
       };
+      // Vstup do realizace = rovnou připravit kroky projektu.
+      if (destCol === "in-progress" && !company.checklist?.length) {
+        updated.checklist = templateChecklist();
+      }
       // Přesun do "Kontaktováno" u dosud nekontaktované firmy = kontakt proběhl dnes.
       if (destCol === "contacted" && !company.isContacted) {
         updated.isContacted = true;
@@ -300,17 +337,24 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  const logContact = (id: string) => {
+  const logContact = (id: string, details?: { note?: string; channel?: string }) => {
     setBoardData((prev) => {
       const company = prev.companies[id];
       if (!company) return prev;
+      const note = details?.note?.trim() || undefined;
       return {
         ...prev,
         companies: {
           ...prev.companies,
           [id]: { ...company, isContacted: true, lastContact: todayISODate(), updatedAt: nowISO() },
         },
-        activity: pushActivity(prev, { type: "contact_logged", companyId: id, label: company.name }),
+        activity: pushActivity(prev, {
+          type: "contact_logged",
+          companyId: id,
+          label: company.name,
+          note,
+          channel: details?.channel,
+        }),
       };
     });
   };
@@ -380,12 +424,32 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       const task = prev.tasks[id];
       if (!task) return prev;
       const isCompleted = !task.isCompleted;
+      const tasks = { ...prev.tasks };
+
+      let nextTaskId: string | undefined = task.nextTaskId;
+      if (isCompleted && task.repeat) {
+        // Splněný opakovaný úkol rovnou naplánuje další výskyt.
+        nextTaskId = crypto.randomUUID();
+        tasks[nextTaskId] = {
+          ...task,
+          id: nextTaskId,
+          dueDate: nextOccurrence(task.dueDate, task.repeat),
+          isCompleted: false,
+          completedAt: undefined,
+          nextTaskId: undefined,
+          createdAt: nowISO(),
+        };
+      } else if (!isCompleted && task.nextTaskId) {
+        // Vrácení splnění zruší i výskyt, který tím vznikl (pokud se na něm ještě nepracovalo).
+        if (tasks[task.nextTaskId] && !tasks[task.nextTaskId].isCompleted) delete tasks[task.nextTaskId];
+        nextTaskId = undefined;
+      }
+
+      tasks[id] = { ...task, isCompleted, completedAt: isCompleted ? nowISO() : undefined, nextTaskId };
+
       return {
         ...prev,
-        tasks: {
-          ...prev.tasks,
-          [id]: { ...task, isCompleted, completedAt: isCompleted ? nowISO() : undefined },
-        },
+        tasks,
         activity: pushActivity(prev, {
           type: isCompleted ? "task_completed" : "task_reopened",
           taskId: id,
@@ -395,6 +459,48 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       };
     });
   };
+
+  /* ---------------------------------------------------------------- */
+  /* Checklist projektu                                                */
+  /* ---------------------------------------------------------------- */
+
+  const updateChecklist = (companyId: string, fn: (items: ChecklistItem[]) => ChecklistItem[]) => {
+    setBoardData((prev) => {
+      const company = prev.companies[companyId];
+      if (!company) return prev;
+      return {
+        ...prev,
+        companies: {
+          ...prev.companies,
+          [companyId]: { ...company, checklist: fn(company.checklist ?? []), updatedAt: nowISO() },
+        },
+      };
+    });
+  };
+
+  const startChecklist = (companyId: string) => updateChecklist(companyId, (items) => (items.length ? items : templateChecklist()));
+
+  const addChecklistItem = (companyId: string, label: string) => {
+    const text = label.trim();
+    if (!text) return;
+    updateChecklist(companyId, (items) => [...items, { id: crypto.randomUUID(), label: text, done: false }]);
+  };
+
+  const toggleChecklistItem = (companyId: string, itemId: string) =>
+    updateChecklist(companyId, (items) =>
+      items.map((i) => (i.id === itemId ? { ...i, done: !i.done, doneAt: !i.done ? nowISO() : undefined } : i))
+    );
+
+  const renameChecklistItem = (companyId: string, itemId: string, label: string) => {
+    const text = label.trim();
+    if (!text) return;
+    updateChecklist(companyId, (items) => items.map((i) => (i.id === itemId ? { ...i, label: text } : i)));
+  };
+
+  const removeChecklistItem = (companyId: string, itemId: string) =>
+    updateChecklist(companyId, (items) => items.filter((i) => i.id !== itemId));
+
+  const getSnapshot = useCallback(() => latestData.current, []);
 
   if (!isLoaded) return null;
 
@@ -416,6 +522,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         updateTask,
         deleteTask,
         toggleTaskStatus,
+        startChecklist,
+        addChecklistItem,
+        toggleChecklistItem,
+        renameChecklistItem,
+        removeChecklistItem,
+        getSnapshot,
       }}
     >
       {children}

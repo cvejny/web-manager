@@ -1,13 +1,14 @@
 "use client";
 
 import React from "react";
-import { Check } from "lucide-react";
+import { Check, Repeat } from "lucide-react";
 import { endOfDay, isToday, isTomorrow, isYesterday, startOfDay } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useBoard } from "@/context/BoardContext";
 import { useUI } from "@/context/UIContext";
 import { PriorityIcon, StageDot } from "@/components/ui/bits";
 import { formatDate, toDate } from "@/lib/format";
+import { getRepeat } from "@/lib/meta";
 import type { Task } from "@/types";
 
 export function dueInfo(task: Task) {
@@ -38,14 +39,14 @@ export function TaskCheck({ task, className }: { task: Task; className?: string 
       }}
       aria-label={task.isCompleted ? "Označit jako nehotové" : "Označit jako hotové"}
       className={cn(
-        "flex size-[18px] shrink-0 items-center justify-center rounded-full border transition-colors",
+        "flex size-[18px] shrink-0 items-center justify-center rounded-full border transition-[color,background-color,border-color,transform] duration-200 active:scale-90",
         task.isCompleted
           ? "border-success bg-success text-white"
           : "border-border-strong text-transparent hover:border-success hover:text-success/60",
         className
       )}
     >
-      <Check className="size-3" strokeWidth={3} />
+      <Check key={task.isCompleted ? "done" : "open"} className={cn("size-3", task.isCompleted && "animate-pop")} strokeWidth={3} />
     </button>
   );
 }
@@ -79,7 +80,7 @@ export function TaskRow({
     >
       <TaskCheck task={task} />
       <div className="min-w-0 flex-1">
-        <p className={cn("truncate text-sm", task.isCompleted && "text-muted-foreground line-through")}>{task.title}</p>
+        <p className={cn("truncate text-sm transition-colors duration-300", task.isCompleted && "text-muted-foreground line-through")}>{task.title}</p>
         {task.description ? (
           <p className="truncate text-xs text-muted-foreground">{task.description}</p>
         ) : null}
@@ -96,6 +97,12 @@ export function TaskRow({
           <StageDot stage={company.status} rejected={company.isRejected} />
           <span className="truncate">{company.name}</span>
         </button>
+      ) : null}
+      {task.repeat && !task.isCompleted ? (
+        <span className="hidden items-center gap-1 text-xs text-muted-foreground sm:inline-flex" title={getRepeat(task.repeat)?.label}>
+          <Repeat className="size-3" />
+          {getRepeat(task.repeat)?.short}
+        </span>
       ) : null}
       <PriorityIcon priority={task.priority} />
       <span

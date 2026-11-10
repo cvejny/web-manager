@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Plus, Search, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Plus, Search, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBoard } from "@/context/BoardContext";
 import { useUI } from "@/context/UIContext";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Avatar, EmptyState, Panel, PriorityIcon, Segmented, StageBadge } from "@/components/ui/bits";
-import { PRIORITY_RANK, STAGES } from "@/lib/meta";
+import { PRIORITY_RANK, STAGES, getPriority, getStage } from "@/lib/meta";
 import { isStale } from "@/lib/board";
 import { daysSince, displayDomain, formatCurrency, formatRelative } from "@/lib/format";
 import type { Company } from "@/types";
@@ -18,6 +18,40 @@ type SortKey = "name" | "stage" | "value" | "priority" | "contact" | "created";
 
 function fold(value: string) {
   return value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+}
+
+/** CSV se středníkem a BOM - Excel ho v české lokalizaci otevře rovnou správně. */
+function exportCsv(rows: Company[]) {
+  const header = ["Název", "Web", "Fáze", "Hodnota (Kč)", "Priorita", "Kontaktní osoba", "E-mail", "Telefon", "Adresa", "Zdroj", "Poslední kontakt", "Poznámky"];
+  const esc = (v: unknown) => {
+    const text = v === undefined || v === null ? "" : String(v);
+    return /[";\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const lines = rows.map((c) =>
+    [
+      c.name,
+      c.website,
+      c.isRejected ? "Odmítnuto" : getStage(c.status).label,
+      Number(c.revenue) || 0,
+      getPriority(c.priority).label,
+      c.contactPerson,
+      c.email,
+      c.phone,
+      c.address,
+      c.source,
+      c.isContacted ? c.lastContact : "",
+      c.notes,
+    ]
+      .map(esc)
+      .join(";")
+  );
+  const blob = new Blob(["\ufeff" + [header.join(";"), ...lines].join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `klienti-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 const stageOrder = (c: Company) => (c.isRejected ? 99 : STAGES.findIndex((s) => s.id === c.status));
@@ -111,11 +145,18 @@ export default function ClientsPage() {
     <>
       <PageHeader
         title="Klienti"
+        icon={<Users />}
+        tone="green"
         description={`${counts.all} aktivních · ${counts.rejected} odmítnutých`}
         actions={
-          <Button onClick={() => editCompany(null)}>
-            <Plus /> Nový klient
-          </Button>
+          <>
+            <Button variant="outline" onClick={() => exportCsv(rows)} disabled={rows.length === 0} title="Stáhnout zobrazené klienty jako CSV">
+              <Download /> CSV
+            </Button>
+            <Button onClick={() => editCompany(null)}>
+              <Plus /> Nový klient
+            </Button>
+          </>
         }
       >
         <div className="flex flex-wrap items-center gap-2">

@@ -10,9 +10,10 @@ import { Segmented, StageDot } from "@/components/ui/bits";
 import { Checkbox, Field } from "@/components/modals/Field";
 import { useBoard } from "@/context/BoardContext";
 import { useUI } from "@/context/UIContext";
-import { Priority, Task } from "@/types";
-import { PRIORITIES } from "@/lib/meta";
+import { Priority, RepeatRule, Task } from "@/types";
+import { PRIORITIES, REPEAT_OPTIONS, getRepeat } from "@/lib/meta";
 import { todayISODate } from "@/lib/format";
+import { useUndoable } from "@/hooks/useUndoable";
 
 export function TaskModal() {
   const { taskEditor, closeTaskEditor } = useUI();
@@ -24,6 +25,7 @@ export function TaskModal() {
           key={taskEditor.nonce}
           task={taskEditor.task}
           presetCompanyId={taskEditor.companyId}
+          presetDueDate={taskEditor.dueDate}
           onDone={closeTaskEditor}
         />
       </DialogContent>
@@ -34,13 +36,16 @@ export function TaskModal() {
 function TaskForm({
   task,
   presetCompanyId,
+  presetDueDate,
   onDone,
 }: {
   task: Task | null;
   presetCompanyId?: string;
+  presetDueDate?: string;
   onDone: () => void;
 }) {
   const { boardData, addTask, updateTask, deleteTask } = useBoard();
+  const undoable = useUndoable();
 
   const companies = useMemo(
     () =>
@@ -54,9 +59,10 @@ function TaskForm({
   const [companyId, setCompanyId] = useState(task?.companyId ?? presetCompanyId ?? companies[0]?.id ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
   const [priority, setPriority] = useState<Priority>(task?.priority ?? "Medium");
-  const [dueDate, setDueDate] = useState(task?.dueDate ?? todayISODate());
+  const [dueDate, setDueDate] = useState(task?.dueDate ?? presetDueDate ?? todayISODate());
   const [dueTime, setDueTime] = useState(task?.dueTime ?? "09:00");
   const [isAllDay, setIsAllDay] = useState(task?.isAllDay ?? true);
+  const [repeat, setRepeat] = useState<RepeatRule | "none">(task?.repeat ?? "none");
 
   const selected = boardData.companies[companyId];
 
@@ -72,6 +78,7 @@ function TaskForm({
       dueDate,
       dueTime: isAllDay ? undefined : dueTime,
       isAllDay,
+      repeat: repeat === "none" ? undefined : repeat,
     };
 
     if (task) updateTask(task.id, data);
@@ -144,6 +151,21 @@ function TaskForm({
           </Field>
         </div>
 
+        <Field label="Opakování" hint={repeat !== "none" ? "Po splnění se sám naplánuje další termín." : undefined}>
+          <Select value={repeat} onValueChange={(v) => setRepeat((v as RepeatRule | "none") || "none")}>
+            <SelectTrigger className="w-full">
+              <SelectValue>{getRepeat(repeat)?.label}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {REPEAT_OPTIONS.map((r) => (
+                <SelectItem key={r.id} value={r.id}>
+                  {r.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </Field>
+
         <Field label="Priorita">
           <Segmented
             value={priority}
@@ -165,10 +187,8 @@ function TaskForm({
             variant="ghost"
             className="text-danger hover:bg-danger/10 hover:text-danger"
             onClick={() => {
-              if (window.confirm("Smazat tenhle úkol?")) {
-                deleteTask(task.id);
-                onDone();
-              }
+              onDone();
+              undoable("Úkol smazán", () => deleteTask(task.id), task.title);
             }}
           >
             Smazat

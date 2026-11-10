@@ -10,6 +10,7 @@ import {
   SquareKanban,
   Users,
   ListChecks,
+  BarChart3,
   Plus,
   Sun,
   Moon,
@@ -58,6 +59,7 @@ export function CommandPalette() {
       { id: "go-pipeline", group: "Přejít", label: "Pipeline", icon: <SquareKanban />, run: () => router.push("/pipeline") },
       { id: "go-clients", group: "Přejít", label: "Klienti", icon: <Users />, run: () => router.push("/clients") },
       { id: "go-tasks", group: "Přejít", label: "Úkoly", icon: <ListChecks />, run: () => router.push("/tasks") },
+      { id: "go-stats", group: "Přejít", label: "Statistiky", icon: <BarChart3 />, keywords: "grafy statistika cisla", run: () => router.push("/stats") },
     ];
     const actions: PaletteItem[] = [
       { id: "new-client", group: "Akce", label: "Nový klient", hint: "N", icon: <Plus />, run: () => editCompany(null) },

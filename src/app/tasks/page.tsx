@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ListChecks, Plus, Search } from "lucide-react";
+import { CalendarDays, List, ListChecks, Plus, Search } from "lucide-react";
 import { addDays, endOfDay, startOfDay } from "date-fns";
 import { cn } from "@/lib/utils";
 import { useBoard } from "@/context/BoardContext";
@@ -10,6 +10,7 @@ import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Panel, Segmented } from "@/components/ui/bits";
 import { TaskRow } from "@/components/tasks/TaskRow";
+import { TaskCalendar } from "@/components/tasks/TaskCalendar";
 import { toDate } from "@/lib/format";
 import type { Task } from "@/types";
 
@@ -26,6 +27,7 @@ export default function TasksPage() {
   const { boardData } = useBoard();
   const { editTask } = useUI();
   const [view, setView] = useState<View>("open");
+  const [layout, setLayout] = useState<"list" | "calendar">("list");
   const [query, setQuery] = useState("");
 
   const tasks = useMemo(() => Object.values(boardData.tasks ?? {}), [boardData.tasks]);
@@ -79,6 +81,8 @@ export default function TasksPage() {
     <>
       <PageHeader
         title="Úkoly"
+        icon={<ListChecks />}
+        tone="orange"
         description={
           <>
             {openCount} otevřených
@@ -86,9 +90,19 @@ export default function TasksPage() {
           </>
         }
         actions={
-          <Button onClick={() => editTask(null)}>
-            <Plus /> Nový úkol
-          </Button>
+          <>
+            <Segmented
+              value={layout}
+              onChange={setLayout}
+              options={[
+                { value: "list", label: <><List /> Seznam</> },
+                { value: "calendar", label: <><CalendarDays /> Kalendář</> },
+              ]}
+            />
+            <Button onClick={() => editTask(null)}>
+              <Plus /> Nový úkol
+            </Button>
+          </>
         }
       >
         <div className="flex flex-wrap items-center gap-2">
@@ -101,7 +115,7 @@ export default function TasksPage() {
               className="h-8 w-full rounded-lg border border-input bg-background pr-2.5 pl-8 text-sm outline-none placeholder:text-muted-foreground focus:border-ring focus:ring-3 focus:ring-ring/30"
             />
           </div>
-          <Segmented
+          {layout === "list" ? <Segmented
             value={view}
             onChange={setView}
             options={[
@@ -109,10 +123,16 @@ export default function TasksPage() {
               { value: "done", label: "Hotové", count: doneCount },
               { value: "all", label: "Vše" },
             ]}
-          />
+          /> : null}
         </div>
       </PageHeader>
 
+      {layout === "calendar" ? (
+        <PageBody>
+          <TaskCalendar tasks={filtered} />
+          <p className="mt-2 text-xs text-muted-foreground">Klikni na den a přidáš úkol s tímto termínem.</p>
+        </PageBody>
+      ) : (
       <PageBody className="max-w-4xl space-y-4">
         {groups.length === 0 || groups.every((g) => g.tasks.length === 0) ? (
           <Panel>
@@ -147,6 +167,7 @@ export default function TasksPage() {
           ))
         )}
       </PageBody>
+      )}
     </>
   );
 }

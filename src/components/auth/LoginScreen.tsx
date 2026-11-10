@@ -44,17 +44,18 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-sidebar px-4">
-      <div className="w-full max-w-sm">
+    <div className="bg-glow relative flex min-h-screen items-center justify-center bg-background px-4">
+      <div aria-hidden className="bg-dots pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black_20%,transparent_70%)]" />
+      <div className="relative w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
-          <span className="flex size-10 items-center justify-center rounded-lg bg-foreground text-base font-bold text-background">
+          <span className="flex size-11 items-center justify-center rounded-xl bg-brand text-lg font-bold text-white shadow-lift">
             W
           </span>
           <h1 className="mt-4 text-lg font-semibold tracking-tight">Web Manager</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Přihlas se a pokračuj tam, kde jsi skončil.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Klienti, zakázky a úkoly na jednom místě.</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="rounded-xl border border-border bg-background p-5 shadow-card">
+        <form onSubmit={handleSubmit} className="rounded-2xl border border-border bg-card p-5 shadow-pop">
           <label htmlFor="password" className="text-xs font-medium text-muted-foreground">
             Heslo
           </label>

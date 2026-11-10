@@ -26,7 +26,19 @@ export interface Company {
   wonAt?: string;
   /** ISO timestamp odmítnutí. */
   rejectedAt?: string;
+  /** Postup projektu (kroky webu), hlavně ve fázi "V realizaci". */
+  checklist?: ChecklistItem[];
 }
+
+export interface ChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+  /** ISO timestamp splnění. */
+  doneAt?: string;
+}
+
+export type RepeatRule = "weekly" | "monthly" | "quarterly" | "yearly";
 
 export interface ColumnData {
   id: string;
@@ -47,6 +59,10 @@ export interface Task {
   createdAt: string;
   /** ISO timestamp dokončení. Starší úkoly ho nemají. */
   completedAt?: string;
+  /** Opakování - po splnění se naplánuje další výskyt. */
+  repeat?: RepeatRule;
+  /** Id úkolu, který vznikl splněním tohohle (kvůli "Vrátit"). */
+  nextTaskId?: string;
 }
 
 export type ActivityType =
@@ -71,7 +87,14 @@ export interface ActivityEntry {
   label?: string;
   from?: string;
   to?: string;
+  /** Poznámka ke kontaktu (co se domluvilo). */
+  note?: string;
+  /** Kanál kontaktu: phone | email | meeting | message. */
+  channel?: string;
 }
+
+/** Místo pro budoucí nastavení aplikace (zatím prázdné). */
+export type BoardSettings = Record<string, unknown>;
 
 export interface BoardData {
   companies: Record<string, Company>;
@@ -80,6 +103,7 @@ export interface BoardData {
   columnOrder: string[];
   /** Nejnovější první, s pevným stropem. Starší data ho nemají. */
   activity?: ActivityEntry[];
+  settings?: BoardSettings;
 }
 
 export const initialBoardData: BoardData = {

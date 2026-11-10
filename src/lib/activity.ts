@@ -1,5 +1,5 @@
 import type { ActivityEntry } from "@/types";
-import { getStage } from "@/lib/meta";
+import { getChannel, getStage } from "@/lib/meta";
 
 /** Lidsky čitelný popis události. `withCompany` = zmínit firmu (v globálním feedu). */
 export function describeActivity(entry: ActivityEntry, withCompany = true): string {
@@ -11,8 +11,10 @@ export function describeActivity(entry: ActivityEntry, withCompany = true): stri
       const to = entry.to ? getStage(entry.to).label : "";
       return withCompany ? `${name} → ${to}` : `Přesunuto do fáze ${to}`;
     }
-    case "contact_logged":
-      return withCompany ? `Kontakt: ${name}` : "Zaznamenán kontakt";
+    case "contact_logged": {
+      const verb = getChannel(entry.channel)?.verb ?? "Kontakt";
+      return withCompany ? `${verb}: ${name}` : verb;
+    }
     case "rejected":
       return withCompany ? `Odmítnuto: ${name}` : "Označeno jako odmítnuté";
     case "restored":

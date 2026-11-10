@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Menu as MenuIcon, Search } from "lucide-react";
 import { UIProvider, useUI } from "@/context/UIContext";
 import { Sidebar } from "@/components/shell/Sidebar";
@@ -9,6 +10,8 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { CompanySheet } from "@/components/company/CompanySheet";
 import { CompanyModal } from "@/components/modals/CompanyModal";
 import { TaskModal } from "@/components/modals/TaskModal";
+import { ToastProvider } from "@/components/ui/toast";
+import { Celebrations } from "@/components/shell/Celebrations";
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -51,6 +54,7 @@ function Shortcuts() {
 function Shell({ children }: { children: React.ReactNode }) {
   const [mobileNav, setMobileNav] = useState(false);
   const { setPaletteOpen } = useUI();
+  const pathname = usePathname();
 
   return (
     <div className="flex min-h-screen">
@@ -68,7 +72,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           >
             <MenuIcon className="size-4" />
           </button>
-          <span className="flex size-6 items-center justify-center rounded bg-foreground text-[11px] font-bold text-background">W</span>
+          <span className="flex size-6 items-center justify-center rounded-md bg-gradient-to-br from-brand via-hue-7 to-hue-5 text-[11px] font-bold text-white">W</span>
           <span className="text-sm font-semibold">Web Manager</span>
           <button
             type="button"
@@ -80,7 +84,10 @@ function Shell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <main className="min-w-0 flex-1">{children}</main>
+        {/* klíč podle cesty = při přechodu mezi sekcemi se znovu přehraje vstupní animace */}
+        <main key={pathname} className="animate-page min-w-0 flex-1">
+          {children}
+        </main>
       </div>
 
       <Sheet open={mobileNav} onOpenChange={setMobileNav}>
@@ -94,14 +101,17 @@ function Shell({ children }: { children: React.ReactNode }) {
       <TaskModal />
       <CommandPalette />
       <Shortcuts />
+      <Celebrations />
     </div>
   );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
-    <UIProvider>
-      <Shell>{children}</Shell>
-    </UIProvider>
+    <ToastProvider>
+      <UIProvider>
+        <Shell>{children}</Shell>
+      </UIProvider>
+    </ToastProvider>
   );
 }

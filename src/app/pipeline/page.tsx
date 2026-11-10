@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useMemo, useState } from "react";
-import { Plus, Search, UserX } from "lucide-react";
+import { Plus, Search, SquareKanban, UserX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useBoard } from "@/context/BoardContext";
 import { useUI } from "@/context/UIContext";
@@ -40,6 +40,8 @@ export default function PipelinePage() {
     <>
       <PageHeader
         title="Pipeline"
+        icon={<SquareKanban />}
+        tone="violet"
         description={
           <>
             {stats.openCount} otevřených zakázek v hodnotě <span className="tabular text-foreground">{formatCurrency(stats.openValue)}</span>

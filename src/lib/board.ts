@@ -65,6 +65,7 @@ export function normalizeBoardData(input: BoardData): BoardData {
     columns,
     columnOrder: STAGES.map((s) => s.id),
     activity: Array.isArray(input.activity) ? input.activity.slice(0, ACTIVITY_LIMIT) : [],
+    settings: typeof input.settings === "object" && input.settings !== null ? { ...input.settings } : {},
   };
 }
 
@@ -78,6 +79,13 @@ export function newActivity(entry: Omit<ActivityEntry, "id" | "at">): ActivityEn
 
 export function pushActivity(board: BoardData, entry: Omit<ActivityEntry, "id" | "at">): ActivityEntry[] {
   return [newActivity(entry), ...(board.activity ?? [])].slice(0, ACTIVITY_LIMIT);
+}
+
+/** Kolik kroků projektu je hotovo. */
+export function checklistProgress(company: Pick<Company, "checklist">) {
+  const items = company.checklist ?? [];
+  const done = items.filter((i) => i.done).length;
+  return { done, total: items.length, ratio: items.length ? done / items.length : 0 };
 }
 
 /** Nové firmy mají pár dní na první kontakt, než je označíme jako "ozvat se". */
@@ -134,6 +142,15 @@ export interface BoardStats {
   openTaskCount: number;
   completedThisWeek: number;
   needsAttention: { company: Company; days: number | null }[];
+
+  lastMonthWonValue: number;
+  lastMonthWonCount: number;
+  newThisMonth: number;
+  newLastMonth: number;
+  /** Rozpracované weby (fáze "V realizaci") a průměrný postup checklistu. */
+  projectsCount: number;
+  projectsProgress: number | null;
+  contactsThisWeek: number;
 }
 
 const byDueDate = (a: Task, b: Task) =>
@@ -224,6 +241,31 @@ export function computeStats(board: BoardData, now = new Date()): BoardStats {
 
   const closed = won.length + rejected.length;
 
+  const lastMonth = subMonths(now, 1);
+  const lastMonthWon = won.filter((c) => {
+    const d = toDate(c.wonAt);
+    return d ? isSameMonth(d, lastMonth) : false;
+  });
+  const createdIn = (month: Date) =>
+    all.filter((c) => {
+      const d = toDate(c.createdAt);
+      return d ? isSameMonth(d, month) : false;
+    }).length;
+
+  const projects = active.filter((c) => c.status === "in-progress");
+  const withChecklist = projects.filter((c) => (c.checklist?.length ?? 0) > 0);
+  const projectsProgress =
+    withChecklist.length > 0
+      ? withChecklist.reduce((acc, c) => acc + checklistProgress(c).ratio, 0) / withChecklist.length
+      : null;
+
+  const contactsThisWeek = (board.activity ?? []).filter((a) => {
+    if (a.type !== "contact_logged") return false;
+    const d = toDate(a.at);
+    return d !== null && d >= weekAgo;
+  }).length;
+
+
   return {
     activeCount: active.length,
     openCount: open.length,
@@ -245,5 +287,12 @@ export function computeStats(board: BoardData, now = new Date()): BoardStats {
     openTaskCount: openTasks.length,
     completedThisWeek,
     needsAttention,
+    lastMonthWonValue: sum(lastMonthWon),
+    lastMonthWonCount: lastMonthWon.length,
+    newThisMonth: createdIn(now),
+    newLastMonth: createdIn(lastMonth),
+    projectsCount: projects.length,
+    projectsProgress,
+    contactsThisWeek,
   };
 }

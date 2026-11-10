@@ -31,6 +31,8 @@
   --color-ring: var(--ring);
 
   --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-foreground: var(--brand-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
@@ -41,6 +43,15 @@
   --color-stage-done: var(--stage-done);
   --color-stage-rejected: var(--stage-rejected);
 
+  --color-hue-1: var(--hue-1);
+  --color-hue-2: var(--hue-2);
+  --color-hue-3: var(--hue-3);
+  --color-hue-4: var(--hue-4);
+  --color-hue-5: var(--hue-5);
+  --color-hue-6: var(--hue-6);
+  --color-hue-7: var(--hue-7);
+  --color-hue-8: var(--hue-8);
+
   --color-chart: var(--chart);
   --color-chart-muted: var(--chart-muted);
 
@@ -49,86 +60,114 @@
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
   --radius-2xl: calc(var(--radius) * 1.8);
+
+  --animate-confetti: confetti-fall var(--confetti-duration, 1400ms) cubic-bezier(0.2, 0.6, 0.4, 1) forwards;
 }
 
 /*
- * Neutrální paleta (zinc) + jediný akcent (modrá).
- * Barvy fází jsou jen na teček/štítcích, nikdy jako plné plochy.
+ * Plocha stránky je jemně tónovaná, karty jsou bílé a nad ní "plavou".
+ * Jeden výrazný akcent (modrá) + barvy fází, které se používají jako
+ * tečky a jemné podbarvení - nikdy jako velké plné plochy.
  */
 :root {
-  --radius: 0.5rem;
+  --radius: 0.625rem;
 
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.2 0.006 286);
-  --sidebar: oklch(0.982 0.001 286);
+  --background: oklch(0.982 0.004 264);
+  --foreground: oklch(0.21 0.02 264);
+  --sidebar: oklch(0.965 0.006 264);
   --card: oklch(1 0 0);
   --popover: oklch(1 0 0);
-  --muted: oklch(0.965 0.002 286);
-  --muted-foreground: oklch(0.5 0.012 286);
-  --subtle: oklch(0.64 0.01 286);
-  --accent: oklch(0.955 0.002 286);
-  --border: oklch(0.925 0.004 286);
-  --border-strong: oklch(0.87 0.006 286);
-  --input: oklch(0.9 0.005 286);
-  --ring: oklch(0.6 0.15 255);
+  --muted: oklch(0.955 0.006 264);
+  --muted-foreground: oklch(0.5 0.018 264);
+  --subtle: oklch(0.64 0.014 264);
+  --accent: oklch(0.94 0.008 264);
+  --border: oklch(0.915 0.008 264);
+  --border-strong: oklch(0.86 0.01 264);
+  --input: oklch(0.89 0.01 264);
+  --ring: oklch(0.58 0.19 262);
 
-  --primary: oklch(0.21 0.006 286);
+  --primary: oklch(0.24 0.03 264);
   --primary-foreground: oklch(0.985 0 0);
 
-  --brand: #2a78d6;
+  --brand: oklch(0.55 0.21 262);
+  --brand-strong: oklch(0.48 0.22 264);
+  --brand-foreground: oklch(0.99 0 0);
   --success: #12935f;
   --warning: #c27a00;
   --danger: #d03b3b;
   --destructive: #d03b3b;
 
-  --stage-lead: oklch(0.66 0.012 286);
+  --stage-lead: oklch(0.63 0.03 264);
   --stage-contacted: #2a78d6;
   --stage-progress: #eda100;
   --stage-done: #1baf7a;
   --stage-rejected: #e34948;
 
-  --chart: #2a78d6;
-  --chart-muted: oklch(0.93 0.004 286);
+  /* kategorické odstíny (avatary, štítky) - pořadí podle validované palety */
+  --hue-1: #2a78d6;
+  --hue-2: #eb6834;
+  --hue-3: #1baf7a;
+  --hue-4: #eda100;
+  --hue-5: #e87ba4;
+  --hue-6: #008300;
+  --hue-7: #6250d6;
+  --hue-8: #e34948;
 
-  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.04);
-  --shadow-pop: 0 8px 24px -6px oklch(0 0 0 / 0.12), 0 2px 6px -2px oklch(0 0 0 / 0.06);
+  --chart: #2a78d6;
+  --chart-muted: oklch(0.93 0.008 264);
+
+  --shadow-card: 0 1px 2px oklch(0.3 0.03 264 / 0.06), 0 1px 1px oklch(0.3 0.03 264 / 0.03);
+  --shadow-lift: 0 6px 16px -6px oklch(0.3 0.04 264 / 0.18), 0 2px 4px -2px oklch(0.3 0.04 264 / 0.08);
+  --shadow-pop: 0 16px 40px -12px oklch(0.25 0.04 264 / 0.25), 0 4px 10px -4px oklch(0.25 0.04 264 / 0.1);
 }
 
 .dark {
-  --background: oklch(0.17 0.004 286);
-  --foreground: oklch(0.955 0.002 286);
-  --sidebar: oklch(0.15 0.004 286);
-  --card: oklch(0.2 0.005 286);
-  --popover: oklch(0.215 0.005 286);
-  --muted: oklch(0.235 0.005 286);
-  --muted-foreground: oklch(0.69 0.01 286);
-  --subtle: oklch(0.56 0.01 286);
-  --accent: oklch(1 0 0 / 0.06);
-  --border: oklch(1 0 0 / 0.08);
-  --border-strong: oklch(1 0 0 / 0.14);
-  --input: oklch(1 0 0 / 0.12);
-  --ring: oklch(0.65 0.14 255);
+  --background: oklch(0.155 0.012 264);
+  --foreground: oklch(0.955 0.005 264);
+  --sidebar: oklch(0.135 0.012 264);
+  --card: oklch(0.192 0.014 264);
+  --popover: oklch(0.215 0.015 264);
+  --muted: oklch(0.235 0.014 264);
+  --muted-foreground: oklch(0.7 0.015 264);
+  --subtle: oklch(0.56 0.015 264);
+  --accent: oklch(0.26 0.016 264);
+  --border: oklch(1 0 0 / 0.075);
+  --border-strong: oklch(1 0 0 / 0.13);
+  --input: oklch(1 0 0 / 0.11);
+  --ring: oklch(0.68 0.15 262);
 
-  --primary: oklch(0.955 0.002 286);
-  --primary-foreground: oklch(0.2 0.006 286);
+  --primary: oklch(0.955 0.005 264);
+  --primary-foreground: oklch(0.2 0.02 264);
 
-  --brand: #3987e5;
+  --brand: oklch(0.68 0.16 262);
+  --brand-strong: oklch(0.6 0.19 262);
+  --brand-foreground: oklch(0.15 0.02 264);
   --success: #34c48b;
   --warning: #f0b232;
   --danger: #e66767;
   --destructive: #e66767;
 
-  --stage-lead: oklch(0.6 0.012 286);
+  --stage-lead: oklch(0.6 0.03 264);
   --stage-contacted: #3987e5;
   --stage-progress: #c98500;
   --stage-done: #199e70;
   --stage-rejected: #e66767;
 
+  --hue-1: #3987e5;
+  --hue-2: #d95926;
+  --hue-3: #199e70;
+  --hue-4: #c98500;
+  --hue-5: #d55181;
+  --hue-6: #2f9e2f;
+  --hue-7: #9085e9;
+  --hue-8: #e66767;
+
   --chart: #3987e5;
   --chart-muted: oklch(1 0 0 / 0.07);
 
-  --shadow-card: none;
-  --shadow-pop: 0 12px 32px -8px oklch(0 0 0 / 0.6), 0 0 0 1px oklch(1 0 0 / 0.06);
+  --shadow-card: 0 1px 0 oklch(1 0 0 / 0.04) inset, 0 1px 2px oklch(0 0 0 / 0.3);
+  --shadow-lift: 0 1px 0 oklch(1 0 0 / 0.05) inset, 0 8px 20px -8px oklch(0 0 0 / 0.6);
+  --shadow-pop: 0 20px 48px -12px oklch(0 0 0 / 0.7), 0 0 0 1px oklch(1 0 0 / 0.07);
 }
 
 @layer base {
@@ -147,7 +186,7 @@
     font-feature-settings: "ss01", "cv11";
   }
   ::selection {
-    background: color-mix(in oklab, var(--brand) 22%, transparent);
+    background: color-mix(in oklab, var(--brand) 24%, transparent);
   }
 }
 
@@ -162,7 +201,169 @@
   .shadow-card {
     box-shadow: var(--shadow-card);
   }
+  .shadow-lift {
+    box-shadow: var(--shadow-lift);
+  }
   .shadow-pop {
     box-shadow: var(--shadow-pop);
+  }
+  /* jemná tečkovaná textura pod tabulí */
+  .bg-dots {
+    background-image: radial-gradient(color-mix(in oklab, var(--foreground) 9%, transparent) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
+  /* Vstupní animace: --i určuje pořadí (postupné "naskakování"). */
+  .animate-rise {
+    animation: rise 560ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+  .animate-page {
+    animation: page-in 300ms ease-out backwards;
+  }
+  .animate-grow-x {
+    transform-origin: left center;
+    animation: grow-x 900ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(150ms + var(--i, 0) * 70ms);
+  }
+  .animate-grow-y {
+    transform-origin: center bottom;
+    animation: grow-y 800ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+    animation-delay: calc(150ms + var(--i, 0) * 40ms);
+  }
+  .animate-fade {
+    animation: fade-in 500ms ease-out backwards;
+    animation-delay: calc(100ms + var(--i, 0) * 8ms);
+  }
+  .animate-reveal {
+    animation: reveal 1100ms cubic-bezier(0.4, 0, 0.2, 1) backwards;
+    animation-delay: 200ms;
+  }
+  .animate-pop {
+    animation: pop 420ms cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+  .animate-drift {
+    animation: drift 22s ease-in-out infinite;
+  }
+  .animate-wiggle {
+    animation: wiggle 500ms ease-in-out;
+  }
+  /* měkká barevná záře v rohu "hero" karet */
+  .bg-glow {
+    background-image:
+      radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, var(--brand) 14%, transparent) 0%, transparent 55%),
+      radial-gradient(80% 120% at 0% 100%, color-mix(in oklab, var(--hue-3) 9%, transparent) 0%, transparent 60%);
+  }
+}
+
+@keyframes confetti-fall {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(var(--confetti-x, 0px), var(--confetti-y, 320px), 0) rotate(var(--confetti-r, 540deg));
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.4);
+  }
+  60% {
+    transform: scale(1.2);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(6%, -8%, 0) scale(1.08);
+  }
+  66% {
+    transform: translate3d(-5%, 5%, 0) scale(0.95);
+  }
+}
+@keyframes wiggle {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: rotate(-10deg) scale(1.1);
+  }
+  60% {
+    transform: rotate(8deg) scale(1.1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-confetti {
+    display: none;
+  }
+  .animate-rise,
+  .animate-page,
+  .animate-grow-x,
+  .animate-grow-y,
+  .animate-fade,
+  .animate-reveal,
+  .animate-pop,
+  .animate-drift,
+  .animate-wiggle {
+    animation: none !important;
   }
 }

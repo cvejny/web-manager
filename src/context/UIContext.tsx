@@ -15,6 +15,7 @@ interface TaskEditorState {
   open: boolean;
   task: Task | null;
   companyId?: string;
+  dueDate?: string;
   nonce: number;
 }
 
@@ -22,13 +23,16 @@ interface UIContextType {
   detailCompanyId: string | null;
   openCompany: (id: string) => void;
   closeCompany: () => void;
+  /** Detail klienta jako velké okno místo bočního panelu. */
+  detailExpanded: boolean;
+  setDetailExpanded: (expanded: boolean) => void;
 
   companyEditor: CompanyEditorState;
   editCompany: (company: Company | null, options?: { status?: string }) => void;
   closeCompanyEditor: () => void;
 
   taskEditor: TaskEditorState;
-  editTask: (task: Task | null, options?: { companyId?: string }) => void;
+  editTask: (task: Task | null, options?: { companyId?: string; dueDate?: string }) => void;
   closeTaskEditor: () => void;
 
   paletteOpen: boolean;
@@ -42,6 +46,21 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
   const [companyEditor, setCompanyEditor] = useState<CompanyEditorState>({ open: false, company: null, nonce: 0 });
   const [taskEditor, setTaskEditor] = useState<TaskEditorState>({ open: false, task: null, nonce: 0 });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [detailExpanded, setDetailExpandedState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("web-manager:detail-expanded") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const setDetailExpanded = useCallback((expanded: boolean) => {
+    setDetailExpandedState(expanded);
+    try {
+      localStorage.setItem("web-manager:detail-expanded", expanded ? "1" : "0");
+    } catch {
+      // jen pohodlí, bez úložiště to funguje taky
+    }
+  }, []);
 
   const openCompany = useCallback((id: string) => setDetailCompanyId(id), []);
   const closeCompany = useCallback(() => setDetailCompanyId(null), []);
@@ -51,8 +70,14 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const closeCompanyEditor = useCallback(() => setCompanyEditor((prev) => ({ ...prev, open: false })), []);
 
-  const editTask = useCallback((task: Task | null, options?: { companyId?: string }) => {
-    setTaskEditor((prev) => ({ open: true, task, companyId: options?.companyId, nonce: prev.nonce + 1 }));
+  const editTask = useCallback((task: Task | null, options?: { companyId?: string; dueDate?: string }) => {
+    setTaskEditor((prev) => ({
+      open: true,
+      task,
+      companyId: options?.companyId,
+      dueDate: options?.dueDate,
+      nonce: prev.nonce + 1,
+    }));
   }, []);
   const closeTaskEditor = useCallback(() => setTaskEditor((prev) => ({ ...prev, open: false })), []);
 
@@ -61,6 +86,8 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
       detailCompanyId,
       openCompany,
       closeCompany,
+      detailExpanded,
+      setDetailExpanded,
       companyEditor,
       editCompany,
       closeCompanyEditor,
@@ -70,7 +97,7 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
       paletteOpen,
       setPaletteOpen,
     }),
-    [detailCompanyId, openCompany, closeCompany, companyEditor, editCompany, closeCompanyEditor, taskEditor, editTask, closeTaskEditor, paletteOpen]
+    [detailCompanyId, openCompany, closeCompany, detailExpanded, setDetailExpanded, companyEditor, editCompany, closeCompanyEditor, taskEditor, editTask, closeTaskEditor, paletteOpen]
   );
 
   return <UIContext.Provider value={value}>{children}</UIContext.Provider>;

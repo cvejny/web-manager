@@ -9,6 +9,7 @@ import {
   SquareKanban,
   Users,
   ListChecks,
+  BarChart3,
   Search,
   Plus,
   Sun,
@@ -31,11 +32,13 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/compo
 import { toDate } from "@/lib/format";
 import { endOfDay, startOfDay } from "date-fns";
 
+/* Každá sekce má vlastní barvu - ikona je barevná vždy, aktivní položka dostane i podbarvení. */
 const NAV = [
-  { href: "/", label: "Přehled", icon: LayoutDashboard },
-  { href: "/pipeline", label: "Pipeline", icon: SquareKanban },
-  { href: "/clients", label: "Klienti", icon: Users },
-  { href: "/tasks", label: "Úkoly", icon: ListChecks },
+  { href: "/", label: "Přehled", icon: LayoutDashboard, tone: "text-brand", chip: "bg-brand/14" },
+  { href: "/pipeline", label: "Pipeline", icon: SquareKanban, tone: "text-hue-7", chip: "bg-hue-7/14" },
+  { href: "/clients", label: "Klienti", icon: Users, tone: "text-hue-3", chip: "bg-hue-3/14" },
+  { href: "/tasks", label: "Úkoly", icon: ListChecks, tone: "text-hue-2", chip: "bg-hue-2/14" },
+  { href: "/stats", label: "Statistiky", icon: BarChart3, tone: "text-hue-5", chip: "bg-hue-5/16" },
 ];
 
 export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
@@ -62,10 +65,11 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
     return { overdue, today, clients };
   }, [boardData]);
 
+
   return (
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex h-14 items-center gap-2.5 px-4">
-        <span className="flex size-7 items-center justify-center rounded-md bg-foreground text-[13px] font-bold text-background">
+        <span className="flex size-7 items-center justify-center rounded-lg bg-gradient-to-br from-brand via-hue-7 to-hue-5 text-[13px] font-bold text-white shadow-card">
           W
         </span>
         <div className="leading-tight">
@@ -115,13 +119,21 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
               href={item.href}
               onClick={onNavigate}
               className={cn(
-                "flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors",
+                "group flex h-9 items-center gap-2.5 rounded-lg px-1.5 text-sm transition-all duration-200",
                 active
-                  ? "bg-accent font-medium text-foreground"
-                  : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
+                  ? "bg-card font-medium text-foreground shadow-card ring-1 ring-border"
+                  : "text-muted-foreground hover:translate-x-0.5 hover:bg-accent/70 hover:text-foreground"
               )}
             >
-              <Icon className={cn("size-4", active ? "text-foreground" : "text-subtle")} />
+              <span
+                className={cn(
+                  "flex size-6 items-center justify-center rounded-md transition-[background-color,transform] duration-300 group-hover:scale-110",
+                  active ? item.chip : "bg-transparent",
+                  item.tone
+                )}
+              >
+                <Icon key={active ? "on" : "off"} className={cn("size-4", active && "animate-wiggle")} />
+              </span>
               {item.label}
               {badge}
             </Link>
@@ -156,6 +168,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           <Kbd className="ml-auto">U</Kbd>
         </button>
       </div>
+
 
       <div className="mt-auto space-y-3 border-t border-border p-3">
         <div className="flex items-center justify-between gap-2 px-1">
