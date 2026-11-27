@@ -11,8 +11,21 @@ import { formatCurrency, formatDate } from "@/lib/format";
  * Díky tomu nezáleží na tom, odkud změna přišla (tabule, detail, formulář).
  */
 export function Celebrations() {
-  const { boardData, toggleTaskStatus } = useBoard();
+  const { boardData, toggleTaskStatus, notice, clearNotice } = useBoard();
   const { toast, celebrate } = useToast();
+
+  useEffect(() => {
+    if (!notice) return;
+    if (notice.kind === "restored-local") {
+      toast({
+        title: "Data obnovena z tohoto prohlížeče",
+        description: `Na serveru chyběla, teď jsou zpátky: ${notice.companies} klientů a ${notice.tasks} úkolů.`,
+        tone: "success",
+        duration: 8000,
+      });
+    }
+    clearNotice();
+  }, [notice, clearNotice, toast]);
   const head = boardData.activity?.[0];
   const lastSeen = useRef<string | undefined>(head?.id);
 

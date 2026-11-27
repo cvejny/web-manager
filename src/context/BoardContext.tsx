@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { addMonths, addQuarters, addWeeks, addYears, format, startOfDay } from "date-fns";
 import { BoardData, ChecklistItem, Company, RepeatRule, Task } from "@/types";
-import { emptyBoard, normalizeBoardData, pushActivity } from "@/lib/board";
+import { boardHasContent, emptyBoard, normalizeBoardData, pushActivity } from "@/lib/board";
 import { toDate, todayISODate } from "@/lib/format";
 import { CHECKLIST_TEMPLATE } from "@/lib/meta";
 
@@ -22,6 +22,9 @@ interface BoardContextType {
   boardData: BoardData;
   syncState: SyncState;
   syncError: string | null;
+  /** Jednorázové upozornění pro UI (např. data obnovená z prohlížeče). */
+  notice: SyncNotice;
+  clearNotice: () => void;
   replaceBoardData: (data: BoardData) => void;
 
   addCompany: (company: NewCompany, status?: string) => string;
@@ -60,6 +63,58 @@ function readLocalBackup(): BoardData | null {
   }
 }
 
+/**
+ * Starší kopie dat, které by se jinak přepsaly (max. 5 nejnovějších).
+ * Když se prohlížeč a server rozejdou, nic se tím nezahodí.
+ */
+const BACKUP_HISTORY_KEY = "web-manager:backup-history";
+
+export interface StashedBackup {
+  savedAt: string;
+  reason: "local-before-sync" | "server-before-restore";
+  companies: number;
+  tasks: number;
+  data: BoardData;
+}
+
+function stashCopy(data: BoardData, reason: StashedBackup["reason"]) {
+  try {
+    const raw = localStorage.getItem(BACKUP_HISTORY_KEY);
+    const list: StashedBackup[] = raw ? JSON.parse(raw) : [];
+    const entry: StashedBackup = {
+      savedAt: new Date().toISOString(),
+      reason,
+      companies: Object.keys(data.companies).length,
+      tasks: Object.keys(data.tasks).length,
+      data,
+    };
+    localStorage.setItem(BACKUP_HISTORY_KEY, JSON.stringify([entry, ...(Array.isArray(list) ? list : [])].slice(0, 5)));
+  } catch {
+    // plné úložiště - hlavní kopie zůstává v LOCAL_BACKUP_KEY
+  }
+}
+
+/** Čas poslední změny, kterou data obsahují (aktivita, úpravy firem, úkoly). */
+function lastChange(board: BoardData): number {
+  let max = 0;
+  const bump = (value?: string) => {
+    const t = value ? Date.parse(value) : NaN;
+    if (!Number.isNaN(t) && t > max) max = t;
+  };
+  for (const a of board.activity ?? []) bump(a.at);
+  for (const c of Object.values(board.companies)) {
+    bump(c.updatedAt);
+    bump(c.createdAt);
+  }
+  for (const t of Object.values(board.tasks)) {
+    bump(t.createdAt);
+    bump(t.completedAt);
+  }
+  return max;
+}
+
+export type SyncNotice = { kind: "restored-local"; companies: number; tasks: number } | null;
+
 const nowISO = () => new Date().toISOString();
 
 function templateChecklist(): ChecklistItem[] {
@@ -88,21 +143,33 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [syncState, setSyncState] = useState<SyncState>("loading");
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<SyncNotice>(null);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Poslední podoba dat, o které víme, že je na serveru. Brání zbytečným zápisům. */
   const lastSynced = useRef<string | null>(null);
   const latestData = useRef<BoardData>(boardData);
+  /**
+   * Na server smíme zapisovat až ve chvíli, kdy víme, co na něm je.
+   * Když se načtení nepovede, nesmí se prázdný (nebo starý) stav z prohlížeče
+   * propsat přes data na serveru.
+   */
+  const canSave = useRef(false);
+  /** Uživatel právě smazal poslední data - jen tehdy smí na server odejít prázdný stav. */
+  const allowEmptyOnce = useRef(false);
+  const loading = useRef(false);
 
   const persist = useCallback(async (data: BoardData, options?: { keepalive?: boolean }) => {
+    if (!canSave.current) return;
     const serialized = JSON.stringify(data);
     if (serialized === lastSynced.current) return;
 
+    const allowEmpty = allowEmptyOnce.current;
     setSyncState("saving");
     try {
       const response = await fetch("/api/data", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(allowEmpty ? { "x-allow-empty": "1" } : {}) },
         body: serialized,
         keepalive: options?.keepalive,
       });
@@ -113,6 +180,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       }
 
       lastSynced.current = serialized;
+      if (allowEmpty) allowEmptyOnce.current = false;
       setSyncError(null);
       setSyncState("idle");
     } catch (error) {
@@ -121,65 +189,101 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Načtení dat ze serveru (a jednorázová migrace z prohlížeče).
-  useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const response = await fetch("/api/data", { cache: "no-store" });
-        if (!response.ok) {
-          const body = await response.json().catch(() => null);
-          throw new Error(body?.error ?? "Načtení dat ze serveru selhalo.");
-        }
-
-        const body = await response.json();
-        if (cancelled) return;
-
-        if (body?.data) {
-          const data = normalizeBoardData(body.data);
-          setBoardData(data);
-          lastSynced.current = JSON.stringify(body.data);
-          setSyncState("idle");
-          return;
-        }
-
-        // V úložišti zatím nic není - vezmeme, co leží v prohlížeči, a vytlačíme to nahoru.
-        const local = readLocalBackup();
-        if (local) {
-          setBoardData(local);
-          await persist(local);
-        } else {
-          setSyncState("idle");
-        }
-      } catch (error) {
-        if (cancelled) return;
-
-        const local = readLocalBackup();
-        if (local) setBoardData(local);
-        setSyncError(error instanceof Error ? error.message : "Načtení dat ze serveru selhalo.");
-        setSyncState("error");
-      } finally {
-        if (!cancelled) setIsLoaded(true);
+  // Načtení dat ze serveru a porovnání s kopií v prohlížeči.
+  const load = useCallback(async () => {
+    if (loading.current) return;
+    loading.current = true;
+    try {
+      const response = await fetch("/api/data", { cache: "no-store" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.error ?? "Načtení dat ze serveru selhalo.");
       }
-    })();
 
-    return () => {
-      cancelled = true;
-    };
+      const body = await response.json();
+      const raw: BoardData | null = body?.data ?? null;
+      const server = raw ? normalizeBoardData(raw) : null;
+      const local = readLocalBackup();
+      lastSynced.current = raw ? JSON.stringify(raw) : null;
+
+      // Prohlížeč má data a server ne (nebo starší) -> obnovíme server z prohlížeče.
+      const localIsNewer =
+        local !== null &&
+        boardHasContent(local) &&
+        (!server || !boardHasContent(server) || lastChange(local) > lastChange(server));
+
+      if (localIsNewer && local) {
+        if (server && boardHasContent(server)) stashCopy(server, "server-before-restore");
+        canSave.current = true;
+        setBoardData(local);
+        if (!server || !boardHasContent(server)) {
+          setNotice({
+            kind: "restored-local",
+            companies: Object.keys(local.companies).length,
+            tasks: Object.keys(local.tasks).length,
+          });
+        }
+        await persist(local);
+        return;
+      }
+
+      if (server) {
+        // Kopie v prohlížeči se teď přepíše daty ze serveru - starší verzi si necháme stranou.
+        if (local && boardHasContent(local) && JSON.stringify(local) !== JSON.stringify(server)) {
+          stashCopy(local, "local-before-sync");
+        }
+        setBoardData(server);
+      }
+      canSave.current = true;
+      setSyncError(null);
+      setSyncState("idle");
+    } catch (error) {
+      canSave.current = false;
+      const local = readLocalBackup();
+      if (local) setBoardData(local);
+      setSyncError(error instanceof Error ? error.message : "Načtení dat ze serveru selhalo.");
+      setSyncState("error");
+    } finally {
+      loading.current = false;
+      setIsLoaded(true);
+    }
   }, [persist]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Když se načtení nepovedlo, zkusíme to znovu (návrat do okna, každých 15 s).
+  useEffect(() => {
+    const retry = () => {
+      if (!canSave.current && document.visibilityState === "visible") void load();
+    };
+    window.addEventListener("focus", retry);
+    document.addEventListener("visibilitychange", retry);
+    const id = setInterval(retry, 15_000);
+    return () => {
+      window.removeEventListener("focus", retry);
+      document.removeEventListener("visibilitychange", retry);
+      clearInterval(id);
+    };
+  }, [load]);
 
   // Každá změna se zazálohuje lokálně a se zpožděním odešle na server.
   useEffect(() => {
     latestData.current = boardData;
     if (!isLoaded) return;
 
+    // Prázdný stav nikdy nepřepíše neprázdnou kopii v prohlížeči (kromě smazání uživatelem).
     try {
-      localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(boardData));
+      const existing = canSave.current ? null : readLocalBackup();
+      if (boardHasContent(boardData) || allowEmptyOnce.current || !boardHasContent(existing)) {
+        localStorage.setItem(LOCAL_BACKUP_KEY, JSON.stringify(boardData));
+      }
     } catch {
       // např. plné nebo zakázané úložiště - server je stejně hlavní zdroj
     }
 
+    if (!canSave.current) return;
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
       void persist(boardData);
@@ -193,7 +297,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // Když se zavírá karta, dourovnáme rozdělanou změnu, ať se neztratí.
   useEffect(() => {
     const flush = () => {
-      if (document.visibilityState !== "hidden") return;
+      if (document.visibilityState !== "hidden" || !canSave.current) return;
       if (saveTimer.current) clearTimeout(saveTimer.current);
       void persist(latestData.current, { keepalive: true });
     };
@@ -207,6 +311,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   /* ---------------------------------------------------------------- */
 
   const replaceBoardData = (data: BoardData) => {
+    allowEmptyOnce.current = true;
     setBoardData(normalizeBoardData(data));
   };
 
@@ -253,6 +358,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteCompany = (id: string) => {
+    allowEmptyOnce.current = true;
     setBoardData((prev) => {
       const company = prev.companies[id];
       if (!company) return prev;
@@ -412,6 +518,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteTask = (id: string) => {
+    allowEmptyOnce.current = true;
     setBoardData((prev) => {
       const tasks = { ...prev.tasks };
       delete tasks[id];
@@ -501,6 +608,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     updateChecklist(companyId, (items) => items.filter((i) => i.id !== itemId));
 
   const getSnapshot = useCallback(() => latestData.current, []);
+  const clearNotice = useCallback(() => setNotice(null), []);
 
   if (!isLoaded) return null;
 
@@ -510,6 +618,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         boardData,
         syncState,
         syncError,
+        notice,
+        clearNotice,
         replaceBoardData,
         addCompany,
         updateCompany,

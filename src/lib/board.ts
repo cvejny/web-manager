@@ -69,6 +69,14 @@ export function normalizeBoardData(input: BoardData): BoardData {
   };
 }
 
+/** Má board nějaký obsah (firmy nebo úkoly)? Prázdný stav nesmí přepsat skutečná data. */
+export function boardHasContent(board: Partial<BoardData> | null | undefined): boolean {
+  if (!board || typeof board !== "object") return false;
+  const companies = board.companies && typeof board.companies === "object" ? Object.keys(board.companies).length : 0;
+  const tasks = board.tasks && typeof board.tasks === "object" ? Object.keys(board.tasks).length : 0;
+  return companies + tasks > 0;
+}
+
 export function emptyBoard(): BoardData {
   return normalizeBoardData(initialBoardData);
 }
