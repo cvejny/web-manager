@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { addMonths, addQuarters, addWeeks, addYears, format, startOfDay } from "date-fns";
 import { BoardData, ChecklistItem, Company, RepeatRule, Task } from "@/types";
 import { boardHasContent, emptyBoard, normalizeBoardData, pushActivity } from "@/lib/board";
+import { diffBoards, isEmptyChange, mergeBoards } from "@/lib/sync";
 import { toDate, todayISODate } from "@/lib/format";
 import { CHECKLIST_TEMPLATE } from "@/lib/meta";
 
@@ -146,8 +147,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<SyncNotice>(null);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Poslední podoba dat, o které víme, že je na serveru. Brání zbytečným zápisům. */
-  const lastSynced = useRef<string | null>(null);
+  /** Poslední podoba dat, o které víme, že je na serveru. Posílá se jen rozdíl proti ní. */
+  const synced = useRef<BoardData | null>(null);
   const latestData = useRef<BoardData>(boardData);
   /**
    * Na server smíme zapisovat až ve chvíli, kdy víme, co na něm je.
@@ -161,16 +162,16 @@ export function BoardProvider({ children }: { children: ReactNode }) {
 
   const persist = useCallback(async (data: BoardData, options?: { keepalive?: boolean }) => {
     if (!canSave.current) return;
-    const serialized = JSON.stringify(data);
-    if (serialized === lastSynced.current) return;
+    const change = diffBoards(synced.current ?? emptyBoard(), data);
+    if (isEmptyChange(change)) return;
 
     const allowEmpty = allowEmptyOnce.current;
     setSyncState("saving");
     try {
       const response = await fetch("/api/data", {
-        method: "PUT",
+        method: "PATCH",
         headers: { "Content-Type": "application/json", ...(allowEmpty ? { "x-allow-empty": "1" } : {}) },
-        body: serialized,
+        body: JSON.stringify(change),
         keepalive: options?.keepalive,
       });
 
@@ -179,7 +180,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         throw new Error(body?.error ?? "Uložení na server selhalo.");
       }
 
-      lastSynced.current = serialized;
+      synced.current = data;
       if (allowEmpty) allowEmptyOnce.current = false;
       setSyncError(null);
       setSyncState("idle");
@@ -204,7 +205,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       const raw: BoardData | null = body?.data ?? null;
       const server = raw ? normalizeBoardData(raw) : null;
       const local = readLocalBackup();
-      lastSynced.current = raw ? JSON.stringify(raw) : null;
+      synced.current = server;
 
       // Prohlížeč má data a server ne (nebo starší) -> obnovíme server z prohlížeče.
       const localIsNewer =
@@ -213,17 +214,19 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         (!server || !boardHasContent(server) || lastChange(local) > lastChange(server));
 
       if (localIsNewer && local) {
+        // Sloučíme: nic ze serveru se nezahodí, u stejných záznamů vyhrává novější kopie v prohlížeči.
         if (server && boardHasContent(server)) stashCopy(server, "server-before-restore");
+        const merged = server ? mergeBoards(server, local) : local;
         canSave.current = true;
-        setBoardData(local);
+        setBoardData(merged);
         if (!server || !boardHasContent(server)) {
           setNotice({
             kind: "restored-local",
-            companies: Object.keys(local.companies).length,
-            tasks: Object.keys(local.tasks).length,
+            companies: Object.keys(merged.companies).length,
+            tasks: Object.keys(merged.tasks).length,
           });
         }
-        await persist(local);
+        await persist(merged);
         return;
       }
 

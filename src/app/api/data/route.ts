@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, isValidSession } from "@/lib/auth";
-import { BOARD_KEY, getRedis } from "@/lib/redis";
-import type { BoardData } from "@/types";
-import { boardHasContent, looksLikeBoardData } from "@/lib/board";
-import { devRead, devStoreEnabled, devWrite } from "@/lib/devStore";
+import { boardHasContent, emptyBoard, looksLikeBoardData, normalizeBoardData } from "@/lib/board";
+import { getStore, loadBoard, type BoardStore } from "@/lib/store";
+import { applyChange, diffBoards, isEmptyChange, looksLikeChange, type BoardChange } from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
 
@@ -12,35 +11,61 @@ function unauthorized() {
 }
 
 function storeUnavailable() {
-  return NextResponse.json(
-    { error: "Úložiště není nastavené (chybí KV_REST_API_URL / KV_REST_API_TOKEN)." },
-    { status: 503 }
-  );
+  return NextResponse.json({ error: "Úložiště není nastavené (chybí DATABASE_URL)." }, { status: 503 });
+}
+
+function failed(action: string, error: unknown) {
+  console.error(`${action} selhalo`, error);
+  return NextResponse.json({ error: `${action} selhalo.` }, { status: 502 });
+}
+
+/** Zahodí záznamy bez platného id (ochrana před poškozenými daty ze sítě). */
+function sanitize(change: BoardChange): BoardChange {
+  const withId = <T>(list: T[]) => list.filter((x) => x && typeof (x as { id?: unknown }).id === "string");
+  const ids = (list: unknown[]) => list.filter((x): x is string => typeof x === "string");
+  return {
+    companies: { upsert: withId(change.companies.upsert), remove: ids(change.companies.remove) },
+    tasks: { upsert: withId(change.tasks.upsert), remove: ids(change.tasks.remove) },
+    activity: { add: withId(change.activity.add), remove: ids(change.activity.remove) },
+    columns: change.columns && typeof change.columns === "object" ? change.columns : undefined,
+    settings: change.settings && typeof change.settings === "object" ? change.settings : undefined,
+  };
+}
+
+/**
+ * Společná cesta pro každý zápis: denní snímek, kontrola, že změna nevyprázdní
+ * uložená data (pokud to uživatel výslovně nepotvrdil), a zápis.
+ */
+async function save(store: BoardStore, change: BoardChange, allowEmpty: boolean) {
+  const current = (await loadBoard(store)) ?? emptyBoard();
+  const next = applyChange(current, change);
+
+  if (!allowEmpty && boardHasContent(current) && !boardHasContent(next)) {
+    return NextResponse.json({ error: "Server odmítl smazat všechna data najednou." }, { status: 409 });
+  }
+
+  if (store.snapshot && boardHasContent(current)) await store.snapshot(current);
+  if (!isEmptyChange(change)) await store.apply(change);
+  return NextResponse.json({ ok: true, savedAt: new Date().toISOString() });
 }
 
 export async function GET(request: NextRequest) {
   if (!isValidSession(request.cookies.get(SESSION_COOKIE)?.value)) return unauthorized();
-
-  const redis = getRedis();
-  if (!redis) {
-    if (devStoreEnabled()) return NextResponse.json({ data: await devRead<BoardData>() });
-    return storeUnavailable();
-  }
+  const store = getStore();
+  if (!store) return storeUnavailable();
 
   try {
-    const data = await redis.get<BoardData>(BOARD_KEY);
-    return NextResponse.json({ data: data ?? null });
+    return NextResponse.json({ data: await loadBoard(store) });
   } catch (error) {
-    console.error("Čtení z úložiště selhalo", error);
-    return NextResponse.json({ error: "Čtení z úložiště selhalo." }, { status: 502 });
+    return failed("Čtení z úložiště", error);
   }
 }
 
-export async function PUT(request: NextRequest) {
+/** Uložení změn (nová verze aplikace posílá jen to, co se změnilo). */
+export async function PATCH(request: NextRequest) {
   if (!isValidSession(request.cookies.get(SESSION_COOKIE)?.value)) return unauthorized();
-
-  const redis = getRedis();
-  if (!redis && !devStoreEnabled()) return storeUnavailable();
+  const store = getStore();
+  if (!store) return storeUnavailable();
 
   let payload: unknown;
   try {
@@ -48,37 +73,41 @@ export async function PUT(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Neplatný JSON." }, { status: 400 });
   }
+  if (!looksLikeChange(payload)) {
+    return NextResponse.json({ error: "Změna nemá očekávaný tvar." }, { status: 400 });
+  }
 
+  try {
+    return await save(store, sanitize(payload), request.headers.get("x-allow-empty") === "1");
+  } catch (error) {
+    return failed("Zápis do úložiště", error);
+  }
+}
+
+/**
+ * Starší verze aplikace (otevřená karta z dřívějška) posílá celý stav.
+ * Ten se jen přimíchá - nic, co v něm chybí, se nesmaže.
+ */
+export async function PUT(request: NextRequest) {
+  if (!isValidSession(request.cookies.get(SESSION_COOKIE)?.value)) return unauthorized();
+  const store = getStore();
+  if (!store) return storeUnavailable();
+
+  let payload: unknown;
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Neplatný JSON." }, { status: 400 });
+  }
   if (!looksLikeBoardData(payload)) {
     return NextResponse.json({ error: "Data nemají očekávaný tvar." }, { status: 400 });
   }
 
   try {
-    const existing = redis ? await redis.get<BoardData>(BOARD_KEY) : await devRead<BoardData>();
-
-    // Prázdný stav nikdy nepřepíše uložená data, pokud to klient výslovně nepotvrdí
-    // (uživatel smazal posledního klienta). Chrání před chybou při načítání v prohlížeči.
-    const allowEmpty = request.headers.get("x-allow-empty") === "1";
-    if (!allowEmpty && boardHasContent(existing) && !boardHasContent(payload)) {
-      return NextResponse.json(
-        { error: "Server odmítl přepsat uložená data prázdným stavem." },
-        { status: 409 }
-      );
-    }
-
-    if (redis) {
-      // Denní snímek předchozí verze (první zápis dne), drží se 45 dní.
-      if (boardHasContent(existing)) {
-        const day = new Date().toISOString().slice(0, 10);
-        await redis.set(`${BOARD_KEY}:daily:${day}`, existing, { nx: true, ex: 60 * 60 * 24 * 45 });
-      }
-      await redis.set(BOARD_KEY, payload);
-    } else {
-      await devWrite(payload);
-    }
-    return NextResponse.json({ ok: true, savedAt: new Date().toISOString() });
+    const current = (await loadBoard(store)) ?? emptyBoard();
+    const change = diffBoards(current, normalizeBoardData(payload), { allowRemovals: false });
+    return await save(store, sanitize(change), false);
   } catch (error) {
-    console.error("Zápis do úložiště selhal", error);
-    return NextResponse.json({ error: "Zápis do úložiště selhal." }, { status: 502 });
+    return failed("Zápis do úložiště", error);
   }
 }
