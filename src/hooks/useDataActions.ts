@@ -58,7 +58,8 @@ export function useDataActions() {
 
   const logout = useCallback(async () => {
     await fetch("/api/login", { method: "DELETE" }).catch(() => null);
-    window.location.href = "/";
+    // Celé znovunačtení: zahodí veškerý stav v paměti a ukáže přihlašovací obrazovku.
+    window.location.reload();
   }, []);
 
   return { exportData, pickImportFile, logout };

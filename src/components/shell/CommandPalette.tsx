@@ -129,13 +129,13 @@ export function CommandPalette() {
 
   const flat = useMemo(() => grouped.flatMap((g) => g.items), [grouped]);
 
-  useEffect(() => {
+  // Při otevření/zavření začínáme od nuly (úprava stavu při renderu místo efektu).
+  const [wasOpen, setWasOpen] = useState(paletteOpen);
+  if (wasOpen !== paletteOpen) {
+    setWasOpen(paletteOpen);
     setCursor(0);
-  }, [query, paletteOpen]);
-
-  useEffect(() => {
     if (!paletteOpen) setQuery("");
-  }, [paletteOpen]);
+  }
 
   useEffect(() => {
     listRef.current?.querySelector(`[data-index="${cursor}"]`)?.scrollIntoView({ block: "nearest" });
@@ -176,7 +176,10 @@ export function CommandPalette() {
             <input
               autoFocus
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setCursor(0);
+              }}
               onKeyDown={onKeyDown}
               placeholder="Hledat klienty, úkoly, akce…"
               className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"

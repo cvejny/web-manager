@@ -253,6 +253,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   }, [persist]);
 
   useEffect(() => {
+    // load() je asynchronní: stav nastavuje až po odpovědi serveru, ne synchronně v efektu.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void load();
   }, [load]);
 
