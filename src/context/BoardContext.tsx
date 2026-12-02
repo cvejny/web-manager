@@ -1,11 +1,10 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState, ReactNode } from "react";
-import { addMonths, addQuarters, addWeeks, addYears, format, startOfDay } from "date-fns";
-import { BoardData, ChecklistItem, Company, RepeatRule, Task } from "@/types";
-import { boardHasContent, emptyBoard, normalizeBoardData, pushActivity } from "@/lib/board";
+import { BoardData, ChecklistItem, Company, Task } from "@/types";
+import { boardHasContent, emptyBoard, nextOccurrence, normalizeBoardData, pushActivity } from "@/lib/board";
 import { diffBoards, isEmptyChange, mergeBoards } from "@/lib/sync";
-import { toDate, todayISODate } from "@/lib/format";
+import { todayISODate } from "@/lib/format";
 import { CHECKLIST_TEMPLATE } from "@/lib/meta";
 
 /** Klíč, pod kterým data ležela dřív jen v prohlížeči. Používá se k jednorázové migraci. */
@@ -120,23 +119,6 @@ const nowISO = () => new Date().toISOString();
 
 function templateChecklist(): ChecklistItem[] {
   return CHECKLIST_TEMPLATE.map((label) => ({ id: crypto.randomUUID(), label, done: false }));
-}
-
-const STEP: Record<RepeatRule, (d: Date) => Date> = {
-  weekly: (d) => addWeeks(d, 1),
-  monthly: (d) => addMonths(d, 1),
-  quarterly: (d) => addQuarters(d, 1),
-  yearly: (d) => addYears(d, 1),
-};
-
-/** Další termín opakovaného úkolu - první výskyt, který už není v minulosti. */
-export function nextOccurrence(dueDate: string, rule: RepeatRule): string {
-  const today = startOfDay(new Date());
-  let d = toDate(dueDate) ?? today;
-  do {
-    d = STEP[rule](d);
-  } while (d < today);
-  return format(d, "yyyy-MM-dd");
 }
 
 export function BoardProvider({ children }: { children: ReactNode }) {
@@ -258,20 +240,56 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     void load();
   }, [load]);
 
-  // Když se načtení nepovedlo, zkusíme to znovu (návrat do okna, každých 15 s).
+  /**
+   * Dotažení změn, které na server zapsal někdo jiný (Claude přes MCP, telefon).
+   * Běží jen když tu nic nečeká na uložení, aby se nepřepsala rozdělaná práce.
+   */
+  const refreshing = useRef(false);
+  const refresh = useCallback(async () => {
+    if (!canSave.current || loading.current || refreshing.current || !synced.current) return;
+    const before = latestData.current;
+    if (!isEmptyChange(diffBoards(synced.current, before))) return;
+
+    refreshing.current = true;
+    try {
+      const response = await fetch("/api/data", { cache: "no-store" });
+      if (!response.ok) return;
+      const body = await response.json();
+      if (!body?.data) return;
+      const server = normalizeBoardData(body.data as BoardData);
+      // Mezitím se tu něco změnilo - zkusíme to příště.
+      if (latestData.current !== before || !synced.current) return;
+      if (isEmptyChange(diffBoards(synced.current, server))) return;
+      synced.current = server;
+      setBoardData(server);
+    } catch {
+      // bez sítě nevadí, zkusí se to při dalším návratu do okna
+    } finally {
+      refreshing.current = false;
+    }
+  }, []);
+
+  // Návrat do okna: když se načtení nepovedlo, zkusíme ho znovu, jinak dotáhneme novinky.
+  // Dokud je okno aktivní, kontrolujeme to i průběžně.
   useEffect(() => {
-    const retry = () => {
-      if (!canSave.current && document.visibilityState === "visible") void load();
+    const wake = () => {
+      if (document.visibilityState !== "visible") return;
+      if (!canSave.current) void load();
+      else void refresh();
     };
-    window.addEventListener("focus", retry);
-    document.addEventListener("visibilitychange", retry);
-    const id = setInterval(retry, 15_000);
+    const tick = () => {
+      if (!canSave.current) wake();
+      else if (document.hasFocus()) void refresh();
+    };
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
+    const id = setInterval(tick, 15_000);
     return () => {
-      window.removeEventListener("focus", retry);
-      document.removeEventListener("visibilitychange", retry);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
       clearInterval(id);
     };
-  }, [load]);
+  }, [load, refresh]);
 
   // Každá změna se zazálohuje lokálně a se zpožděním odešle na server.
   useEffect(() => {

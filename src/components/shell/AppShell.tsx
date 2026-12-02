@@ -107,6 +107,10 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  // Souhlas s připojením Clauda se ukazuje samostatně, bez menu aplikace.
+  if (pathname?.startsWith("/oauth")) return <>{children}</>;
+
   return (
     <ToastProvider>
       <UIProvider>

@@ -1,5 +1,16 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Připojení Clauda (MCP konektor)
+
+Aplikace má vlastní MCP server na `/api/mcp`, přes který může Claude číst a přidávat klienty a úkoly.
+
+1. V Claudovi otevři **Settings → Connectors → Add custom connector**.
+2. Zadej adresu `https://<doména aplikace>/api/mcp` (bez Client ID a secretu).
+3. Po kliknutí na **Connect** se otevře přihlášení do Web Manageru: zadej heslo aplikace a potvrď **Povolit**.
+
+Přihlášení funguje přes OAuth (`/oauth/authorize`, `/api/oauth/*`); tokeny jsou podepsané klíčem odvozeným
+z `APP_PASSWORD`, takže změna hesla odpojí všechna připojení. Mazat klienty ani úkoly přes konektor nejde.
+
 ## Getting Started
 
 First, run the development server:

@@ -1,5 +1,9 @@
 import {
   addDays,
+  addMonths,
+  addQuarters,
+  addWeeks,
+  addYears,
   endOfDay,
   format,
   isSameMonth,
@@ -8,7 +12,7 @@ import {
   subMonths,
 } from "date-fns";
 import { cs } from "date-fns/locale";
-import type { ActivityEntry, BoardData, Company, Task } from "@/types";
+import type { ActivityEntry, BoardData, Company, RepeatRule, Task } from "@/types";
 import { initialBoardData } from "@/types";
 import { FOLLOW_UP_DAYS, OPEN_STAGES, PRIORITY_RANK, STAGES, type StageId } from "@/lib/meta";
 import { daysSince, toDate } from "@/lib/format";
@@ -87,6 +91,23 @@ export function newActivity(entry: Omit<ActivityEntry, "id" | "at">): ActivityEn
 
 export function pushActivity(board: BoardData, entry: Omit<ActivityEntry, "id" | "at">): ActivityEntry[] {
   return [newActivity(entry), ...(board.activity ?? [])].slice(0, ACTIVITY_LIMIT);
+}
+
+const STEP: Record<RepeatRule, (d: Date) => Date> = {
+  weekly: (d) => addWeeks(d, 1),
+  monthly: (d) => addMonths(d, 1),
+  quarterly: (d) => addQuarters(d, 1),
+  yearly: (d) => addYears(d, 1),
+};
+
+/** Další termín opakovaného úkolu - první výskyt, který už není v minulosti. */
+export function nextOccurrence(dueDate: string, rule: RepeatRule): string {
+  const today = startOfDay(new Date());
+  let d = toDate(dueDate) ?? today;
+  do {
+    d = STEP[rule](d);
+  } while (d < today);
+  return format(d, "yyyy-MM-dd");
 }
 
 /** Kolik kroků projektu je hotovo. */

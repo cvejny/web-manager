@@ -1,7 +1,7 @@
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import type { BoardData } from "@/types";
 import { ACTIVITY_LIMIT, boardHasContent, emptyBoard, normalizeBoardData } from "@/lib/board";
-import { applyChange, diffBoards, type BoardChange } from "@/lib/sync";
+import { applyChange, diffBoards, isEmptyChange, type BoardChange } from "@/lib/sync";
 import { BOARD_KEY, getRedis } from "@/lib/redis";
 import { devRead, devStoreEnabled, devWrite } from "@/lib/devStore";
 
@@ -269,4 +269,28 @@ export async function loadBoard(store: BoardStore): Promise<BoardData | null> {
     tasks: old ? Object.keys(old.tasks).length : 0,
   });
   return store.load();
+}
+
+export type CommitResult = { ok: true } | { ok: false; reason: "would-empty" };
+
+/**
+ * Společná cesta pro každý zápis (aplikace i Claude přes MCP): denní snímek,
+ * kontrola, že změna nevyprázdní uložená data (pokud to uživatel výslovně
+ * nepotvrdil), a zápis.
+ */
+export async function commitChange(
+  store: BoardStore,
+  change: BoardChange,
+  options?: { allowEmpty?: boolean; current?: BoardData }
+): Promise<CommitResult> {
+  const current = options?.current ?? (await loadBoard(store)) ?? emptyBoard();
+  const next = applyChange(current, change);
+
+  if (!options?.allowEmpty && boardHasContent(current) && !boardHasContent(next)) {
+    return { ok: false, reason: "would-empty" };
+  }
+
+  if (store.snapshot && boardHasContent(current)) await store.snapshot(current);
+  if (!isEmptyChange(change)) await store.apply(change);
+  return { ok: true };
 }

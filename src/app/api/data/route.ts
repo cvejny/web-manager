@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { SESSION_COOKIE, isValidSession } from "@/lib/auth";
-import { boardHasContent, emptyBoard, looksLikeBoardData, normalizeBoardData } from "@/lib/board";
-import { getStore, loadBoard, type BoardStore } from "@/lib/store";
-import { applyChange, diffBoards, isEmptyChange, looksLikeChange, type BoardChange } from "@/lib/sync";
+import type { BoardData } from "@/types";
+import { emptyBoard, looksLikeBoardData, normalizeBoardData } from "@/lib/board";
+import { commitChange, getStore, loadBoard, type BoardStore } from "@/lib/store";
+import { diffBoards, looksLikeChange, type BoardChange } from "@/lib/sync";
 
 export const dynamic = "force-dynamic";
 
@@ -32,20 +33,11 @@ function sanitize(change: BoardChange): BoardChange {
   };
 }
 
-/**
- * Společná cesta pro každý zápis: denní snímek, kontrola, že změna nevyprázdní
- * uložená data (pokud to uživatel výslovně nepotvrdil), a zápis.
- */
-async function save(store: BoardStore, change: BoardChange, allowEmpty: boolean) {
-  const current = (await loadBoard(store)) ?? emptyBoard();
-  const next = applyChange(current, change);
-
-  if (!allowEmpty && boardHasContent(current) && !boardHasContent(next)) {
+async function save(store: BoardStore, change: BoardChange, allowEmpty: boolean, current?: BoardData) {
+  const result = await commitChange(store, change, { allowEmpty, current });
+  if (!result.ok) {
     return NextResponse.json({ error: "Server odmítl smazat všechna data najednou." }, { status: 409 });
   }
-
-  if (store.snapshot && boardHasContent(current)) await store.snapshot(current);
-  if (!isEmptyChange(change)) await store.apply(change);
   return NextResponse.json({ ok: true, savedAt: new Date().toISOString() });
 }
 
@@ -106,7 +98,7 @@ export async function PUT(request: NextRequest) {
   try {
     const current = (await loadBoard(store)) ?? emptyBoard();
     const change = diffBoards(current, normalizeBoardData(payload), { allowRemovals: false });
-    return await save(store, sanitize(change), false);
+    return await save(store, sanitize(change), false, current);
   } catch (error) {
     return failed("Zápis do úložiště", error);
   }
